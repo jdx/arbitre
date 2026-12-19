@@ -123,13 +123,8 @@ pub fn script_runs(e: &ExecRun, re: &Regex) -> bool {
             let join = |f: &dyn Fn(&arbitre_shell::runscript::Word) -> String| {
                 c.words.iter().map(|w| f(w)).collect::<Vec<_>>().join(" ")
             };
-            // As written, and with the quotes removed (`git pu"sh"` runs `git push`)
-            if re.is_match(&join(&|w| w.raw.clone())) || re.is_match(&join(&|w| w.value.clone())) {
-                return true;
-            }
-            // A line continuation is removed like bash does in a script that a shell runs, however it is wrapped
-            // (`nice bash -c 'git pu\<newline>sh'`, `busybox sh -c ...`), so it is removed everywhere except as the
-            // argument of a command that only reads its arguments as data (`test 'a\<newline>b' = x`)
+            // A command that only reads its arguments as data (`test gi"t" != pu"sh"`, `logger 'git push'`) runs
+            // nothing: only the text as written counts, as it always did
             let data_only = matches!(
                 c.name.rsplit('/').next(),
                 Some(
@@ -141,6 +136,8 @@ pub fn script_runs(e: &ExecRun, re: &Regex) -> bool {
                         | "egrep"
                         | "fgrep"
                         | "cat"
+                        | "logger"
+                        | "tee"
                         | "diff"
                         | "cmp"
                         | "true"
@@ -148,7 +145,20 @@ pub fn script_runs(e: &ExecRun, re: &Regex) -> bool {
                         | ":"
                 )
             );
-            !data_only && re.is_match(&join(&|w| w.raw.replace("\\\n", "")))
+            let raw = join(&|w| w.raw.clone());
+            if re.is_match(&raw) {
+                return true;
+            }
+            if data_only {
+                return false;
+            }
+            // With the quotes removed (`git pu"sh"` runs `git push`)
+            if re.is_match(&join(&|w| w.value.clone())) {
+                return true;
+            }
+            // A line continuation is removed like bash does in a script that a shell runs, however it is wrapped
+            // (`nice bash -c 'git pu\<newline>sh'`, `busybox sh -c ...`), so it is removed for every command that is not data-only
+            re.is_match(&join(&|w| w.raw.replace("\\\n", "")))
         });
     }
     re.is_match(&run.value)

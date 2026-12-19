@@ -94,3 +94,12 @@ fn wrapped_shells_keep_the_fix_unsafe() {
         assert!(e[0].fix.as_ref().expect("fix").unsafe_, "{cmd}");
     }
 }
+
+#[test]
+fn data_only_commands_run_nothing() {
+    let step = "      - uses: actions/checkout@v7\n";
+    for run in ["test gi\"t\" != pu\"sh\"", "logger 'git pu\\\n          sh'", "tee 'git pu\\\n          sh'"] {
+        let e = lint(&wf(step, &format!("      - run: |\n          {run}\n")));
+        assert!(!e[0].fix.as_ref().expect("fix").unsafe_, "{run}");
+    }
+}

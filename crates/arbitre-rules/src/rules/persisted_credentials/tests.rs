@@ -84,3 +84,13 @@ fn a_shell_name_given_as_data_does_not_run_it() {
     let e = lint(&wf(step, "      - run: |\n          sudo bash -c 'git pu\\\n          sh'\n"));
     assert!(e[0].fix.as_ref().expect("fix").unsafe_);
 }
+
+#[test]
+fn wrapped_shells_keep_the_fix_unsafe() {
+    let step = "      - uses: actions/checkout@v7\n";
+    for cmd in ["ash -c", "nice bash -c", "busybox sh -c", "su -c", "stdbuf -o0 bash -c"] {
+        let run = format!("      - run: |\n          {cmd} 'git pu\\\n          sh'\n");
+        let e = lint(&wf(step, &run));
+        assert!(e[0].fix.as_ref().expect("fix").unsafe_, "{cmd}");
+    }
+}

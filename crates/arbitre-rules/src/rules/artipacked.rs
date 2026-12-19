@@ -127,25 +127,28 @@ pub fn script_runs(e: &ExecRun, re: &Regex) -> bool {
             if re.is_match(&join(&|w| w.raw.clone())) || re.is_match(&join(&|w| w.value.clone())) {
                 return true;
             }
-            // A script passed to a shell: a line continuation in it is removed like bash does
-            // (`bash -c 'git pu\<newline>sh'`), but in data (`test 'a\<newline>b'`) it stays
-            // The command is a shell, or a wrapper that runs one (`sudo bash -c ...`); a shell's name given as data to
-            // another command (`test x = bash`) does not run it
-            let is_shell = |w: &arbitre_shell::runscript::Word| {
-                matches!(w.value.rsplit('/').next(), Some("bash" | "sh" | "zsh" | "dash" | "ksh" | "eval"))
-            };
-            let is_wrapper = |w: &arbitre_shell::runscript::Word| {
-                matches!(
-                    w.value.rsplit('/').next(),
-                    Some("env" | "sudo" | "nohup" | "exec" | "time" | "command" | "xargs" | "timeout" | "retry")
+            // A line continuation is removed like bash does in a script that a shell runs, however it is wrapped
+            // (`nice bash -c 'git pu\<newline>sh'`, `busybox sh -c ...`), so it is removed everywhere except as the
+            // argument of a command that only reads its arguments as data (`test 'a\<newline>b' = x`)
+            let data_only = matches!(
+                c.name.rsplit('/').next(),
+                Some(
+                    "test"
+                        | "["
+                        | "[["
+                        | "expr"
+                        | "grep"
+                        | "egrep"
+                        | "fgrep"
+                        | "cat"
+                        | "diff"
+                        | "cmp"
+                        | "true"
+                        | "false"
+                        | ":"
                 )
-            };
-            let runs_shell = match c.words.first() {
-                Some(first) if is_shell(first) => true,
-                Some(first) if is_wrapper(first) => c.words.iter().skip(1).any(|w| is_shell(w)),
-                _ => false,
-            };
-            runs_shell && re.is_match(&join(&|w| w.raw.replace("\\\n", "")))
+            );
+            !data_only && re.is_match(&join(&|w| w.raw.replace("\\\n", "")))
         });
     }
     re.is_match(&run.value)

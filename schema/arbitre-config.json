@@ -206,6 +206,7 @@
               "outdated-action-runner",
               "output-clobbering",
               "overprovisioned-secrets",
+              "persisted-credentials",
               "pipeline-without-pipefail",
               "pyflakes",
               "recursive-alias",
@@ -449,6 +450,7 @@
                   "outdated-action-runner",
                   "output-clobbering",
                   "overprovisioned-secrets",
+                  "persisted-credentials",
                   "pipeline-without-pipefail",
                   "pyflakes",
                   "recursive-alias",
@@ -619,6 +621,7 @@
                     "outdated-action-runner",
                     "output-clobbering",
                     "overprovisioned-secrets",
+                    "persisted-credentials",
                     "pipeline-without-pipefail",
                     "pyflakes",
                     "recursive-alias",
@@ -3376,6 +3379,28 @@
         },
         "overprovisioned-secrets": {
           "description": "An expression uses the whole secrets context. Group: security. Profile: default. Default level: error. https://arbitre.jdx.dev/rules#overprovisioned-secrets",
+          "oneOf": [
+            {
+              "$ref": "#/definitions/level"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "level": {
+                  "allOf": [
+                    {
+                      "$ref": "#/definitions/severity"
+                    }
+                  ],
+                  "description": "The level of the rule: error, warn, info or off."
+                }
+              },
+              "type": "object"
+            }
+          ]
+        },
+        "persisted-credentials": {
+          "description": "actions/checkout v6 and later keeps the GITHUB_TOKEN credential available to later steps. Group: security. Profile: pedantic. Default level: warn. https://arbitre.jdx.dev/rules#persisted-credentials",
           "oneOf": [
             {
               "$ref": "#/definitions/level"

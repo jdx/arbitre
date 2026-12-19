@@ -47,7 +47,7 @@ fn checkout_v1_re() -> &'static Regex {
 }
 
 /// `checkoutV6Re`: the refs of actions/checkout from the sixth major version on.
-fn checkout_v6_re() -> &'static Regex {
+pub(crate) fn checkout_v6_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"^v?([6-9]|[1-9][0-9]+)(\.[0-9]+)*$").unwrap())
 }

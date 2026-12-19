@@ -363,6 +363,7 @@ static PORTED: &[&RuleFactory] = &[
     &crate::rules::archived_uses::FACTORY,
     &crate::rules::argument_injection::FACTORY,
     &crate::rules::artipacked::FACTORY,
+    &crate::rules::persisted_credentials::FACTORY,
     &crate::rules::bot_conditions::FACTORY,
     &crate::rules::branch_filter::FACTORY,
     &crate::rules::cache_poisoning::FACTORY,

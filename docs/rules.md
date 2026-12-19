@@ -130,6 +130,7 @@ rules:
 | [outdated-action-runner](#outdated-action-runner) | An action runs on a runtime which GitHub Actions no longer supports. | correctness | error | correctness | no |
 | [output-clobbering](#output-clobbering) | Input that an outsider controls is written to GITHUB_OUTPUT as a record, so a line break in it sets the other outputs of the step. | security | warn | pedantic | no |
 | [overprovisioned-secrets](#overprovisioned-secrets) | An expression uses the whole secrets context. | security | error | default | no |
+| [persisted-credentials](#persisted-credentials) | actions/checkout v6 and later keeps the GITHUB_TOKEN credential available to later steps. | security | warn | pedantic | yes |
 | [pipeline-without-pipefail](#pipeline-without-pipefail) | A failing command in a pipeline of a run: script is hidden because the shell does not enable pipefail. | correctness | error | default | yes |
 | [pyflakes](#pyflakes) | pyflakes reported an issue in a Python script. | correctness | error | correctness | no |
 | [recursive-alias](#recursive-alias) | A YAML alias refers to itself. | correctness | error | correctness | no |
@@ -1176,6 +1177,16 @@ An expression uses the whole secrets context.
 - Default level: error
 - Profile: default
 - [Details and examples](./checks.md#check-overprovisioned-secrets)
+
+## persisted-credentials
+
+actions/checkout v6 and later keeps the GITHUB_TOKEN credential available to later steps.
+
+- Group: security
+- Default level: warn
+- Profile: pedantic
+- Fixable: yes
+- [Details and examples](./checks.md#check-persisted-credentials)
 
 ## pipeline-without-pipefail
 

@@ -1475,6 +1475,18 @@ pub static RULES: &[RuleInfo] = &[
         options: &[],
     },
     RuleInfo {
+        id: "persisted-credentials",
+        group: RuleGroup::Security,
+        summary: "actions/checkout v6 and later keeps the GITHUB_TOKEN credential available to later steps.",
+        default_level: Severity::Warn,
+        profile: Some(Profile::Pedantic),
+        online: false,
+        opt_in: false,
+        fixable: true,
+        docs_anchor: "check-persisted-credentials",
+        options: &[],
+    },
+    RuleInfo {
         id: "pipeline-without-pipefail",
         group: RuleGroup::Correctness,
         summary: "A failing command in a pipeline of a run: script is hidden because the shell does not enable pipefail.",

@@ -102,6 +102,7 @@ obfuscation default security error
 outdated-action-runner correctness correctness error
 output-clobbering pedantic security warn
 overprovisioned-secrets default security error
+persisted-credentials pedantic security warn
 pipeline-without-pipefail default correctness error
 pyflakes correctness correctness error
 recursive-alias correctness correctness error

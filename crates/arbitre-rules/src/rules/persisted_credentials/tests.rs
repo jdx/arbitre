@@ -1,0 +1,49 @@
+//! The tests of the rule.
+
+use std::sync::Arc;
+
+use super::*;
+use crate::pass::Visitor;
+
+fn lint(src: &str) -> Vec<arbitre_core::Error> {
+    let (w, _) = arbitre_workflow::parse(src);
+    let mut r = RulePersistedCredentials::new(Some(src.as_bytes()));
+    r.base.set_config(Arc::new(arbitre_config::parse_config(b"rules:\n  persisted-credentials: warn\n").unwrap()));
+    let mut v = Visitor::new();
+    v.add_pass(&mut r);
+    v.visit(&w.unwrap()).unwrap();
+    drop(v);
+    r.base.take_errs()
+}
+
+fn wf(step: &str, rest: &str) -> String {
+    format!("on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n{step}{rest}")
+}
+
+#[test]
+fn reports_v6_and_later_without_the_input() {
+    let step = "      - uses: actions/checkout@v7\n";
+    assert_eq!(lint(&wf(step, "      - run: npm ci\n")).len(), 1);
+    let sha = "      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v6.0.0\n";
+    assert_eq!(lint(&wf(sha, "")).len(), 1);
+}
+
+#[test]
+fn leaves_alone() {
+    // set explicitly
+    let set = "      - uses: actions/checkout@v7\n        with:\n          persist-credentials: false\n";
+    assert!(lint(&wf(set, "")).is_empty());
+    // earlier versions are artipacked's
+    assert!(lint(&wf("      - uses: actions/checkout@v4\n", "")).is_empty());
+    assert!(lint(&wf("      - uses: actions/setup-node@v6\n", "")).is_empty());
+}
+
+#[test]
+fn fix_is_safe_unless_a_later_step_pushes() {
+    let step = "      - uses: actions/checkout@v7\n";
+    let e = lint(&wf(step, "      - run: npm ci\n"));
+    let f = e[0].fix.as_ref().expect("fix");
+    assert!(!f.unsafe_);
+    let e = lint(&wf(step, "      - run: git push\n"));
+    assert!(e[0].fix.as_ref().expect("fix").unsafe_);
+}

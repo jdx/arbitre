@@ -128,6 +128,7 @@ arbitre reports every finding with the ID of the rule that found it at the end o
 - [Hardcoded credentials](#check-hardcoded-credentials)
 - [Static credentials for actions/checkout](#check-checkout-static-credentials)
 - [Persisted checkout credentials](#check-artipacked)
+- [Persisted credentials of checkout v6 and later](#check-persisted-credentials)
 - [Inherited secrets](#check-secrets-inherit)
 - [Overprovisioned secrets](#check-overprovisioned-secrets)
 - [Unredacted secrets](#check-unredacted-secrets)
@@ -6684,6 +6685,54 @@ The fix handles the flow style of YAML. A `with:` written in flow style (`with: 
 - A checkout that a later step of the job pushes with (a `git push` in a script, or an action such as `stefanzweifel/git-auto-commit-action`), when no step uploads the workspace (`path: .`, `..` or `${{ github.workspace }}`): the credential is what the push needs and nothing publishes it. A command is found in the script as a command: `git push` in a comment, in the text of `echo` or `printf`, or in a heredoc is not a push. A command that runs another (`bash -c "git push"`, `xargs git push`, `retry git push`) is matched on its words, and so is a script of a shell that is not bash or sh.
 - `actions/checkout@v1`: it has no `persist-credentials` input to set.
 
+<a id="check-persisted-credentials"></a>
+## Persisted credentials of checkout v6 and later
+
+The rule `persisted-credentials` reports an `actions/checkout` step of version 6 or later that does not set `persist-credentials`. It is in the `pedantic` profile, at the level `warn`.
+
+Example input:
+
+```yaml
+on: push
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      # WARN: every later step can read the credential
+      - uses: actions/checkout@v7
+      - run: npm ci
+      # OK
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          path: other
+```
+
+Example config:
+
+```yaml
+rules:
+  persisted-credentials: warn
+```
+
+Output:
+
+```
+test.yaml:8:15: warning: actions/checkout keeps the GITHUB_TOKEN available to every later step of the job. set "persist-credentials: false" under "with:" unless a later step needs to push [persisted-credentials]
+  |
+8 |       - uses: actions/checkout@v7
+  |               ^~~~~~~~~~~~~~~~~~~
+```
+
+<!-- Skip playground link -->
+
+From `actions/checkout@v6` on the credential is kept in a file under `$RUNNER_TEMP` instead of `.git/config`, so [`artipacked`](#check-artipacked) does not report it: an upload of the workspace no longer publishes it. Every later step of the job can still read the file, a dependency install script among them. This rule reports those checkouts. Earlier versions are the business of `artipacked`, so a step is never reported by both.
+
+**Configure.** Run `arbitre --select=persisted-credentials` to see the findings on your own files. The rule is in the `pedantic` profile because the credential is sometimes needed on purpose. The level is set under `rules` in the [configuration file](config.md#rules); `off` turns the rule off.
+
+**Fix.** Set `persist-credentials: false` unless a later step needs to push. An explicit `persist-credentials: true` says that the credential is needed, so it is not reported, and neither is a value given by an expression. `arbitre --fix` adds the input exactly as it does for `artipacked`: the fix is unsafe, and needs `--fix=unsafe`, when a later step looks like it needs the credential.
+
 <a id="check-secrets-inherit"></a>
 ## Inherited secrets
 
@@ -10486,7 +10535,7 @@ When no local workflow calls the action (it is published for other repositories,
 
 **How the rules treat actions.** Every rule ID is in one of these three lists.
 
-- **Applies** to the steps (and the metadata) of an action: `action-release-cooldown`, `action-syntax`, `actions-lock`, `actions-lock-drift`, `adhoc-packages`, `archived-uses`, `argument-injection`, `artipacked`, `background-step-not-waited`, `checkout-static-credentials`, `command-injection`, `conflicting-action-inputs`, `constant-condition`, `context-availability`, `continue-on-error`, `deprecated-action-input`, `deprecated-commands`, `deprecated-node-runtime`, `duplicate-key`, `duplicate-step-id`, `environment-file-redirect`, `expired-ignore`, `expression-syntax`, `expression-type`, `fail-fast-action-inputs`, `forbidden-uses`, `github-app`, `github-script-syntax`, `if-always-true`, `impostor-commit`, `insecure-commands`, `insecure-ssh-keyscan`, `insecure-url-scheme`, `invalid-env-var-name`, `invalid-function-call`, `invalid-id`, `invalid-ignore-comment`, `invalid-local-action`, `invalid-parallel-step`, `invalid-shell-name`, `invalid-uses`, `invisible-characters`, `known-vulnerable-actions`, `malformed-expression-delimiters`, `max-run-lines`, `merge-key`, `misfeature`, `missing-action-input`, `missing-version-comment`, `multiline-plain-run`, `obfuscation`, `outdated-action-runner`, `output-clobbering`, `pipeline-without-pipefail`, `pyflakes`, `recursive-alias`, `ref-confusion`, `ref-version-mismatch`, `repojacking`, `require-expression-wrapping`, `self-repository`, `shell-syntax`, `shellcheck`, `stale-action-refs`, `superfluous-actions`, `template-injection`, `typosquat-uses`, `undefined-function`, `undefined-property`, `unknown-action-input`, `unlocked-install`, `unpinnable-action`, `unpinned-images`, `unpinned-tools`, `unpinned-uses`, `unsound-contains`, `unsound-prefix-match`, `unsound-ternary`, `unused-anchor`, `unused-ignore`, `unverified-download`, `use-trusted-publishing`, `yaml-syntax`.
+- **Applies** to the steps (and the metadata) of an action: `action-release-cooldown`, `action-syntax`, `actions-lock`, `actions-lock-drift`, `adhoc-packages`, `archived-uses`, `argument-injection`, `artipacked`, `background-step-not-waited`, `checkout-static-credentials`, `command-injection`, `conflicting-action-inputs`, `constant-condition`, `context-availability`, `continue-on-error`, `deprecated-action-input`, `deprecated-commands`, `deprecated-node-runtime`, `duplicate-key`, `duplicate-step-id`, `environment-file-redirect`, `expired-ignore`, `expression-syntax`, `expression-type`, `fail-fast-action-inputs`, `forbidden-uses`, `github-app`, `github-script-syntax`, `if-always-true`, `impostor-commit`, `insecure-commands`, `insecure-ssh-keyscan`, `insecure-url-scheme`, `invalid-env-var-name`, `invalid-function-call`, `invalid-id`, `invalid-ignore-comment`, `invalid-local-action`, `invalid-parallel-step`, `invalid-shell-name`, `invalid-uses`, `invisible-characters`, `known-vulnerable-actions`, `malformed-expression-delimiters`, `max-run-lines`, `merge-key`, `misfeature`, `missing-action-input`, `missing-version-comment`, `multiline-plain-run`, `obfuscation`, `outdated-action-runner`, `output-clobbering`, `persisted-credentials`, `pipeline-without-pipefail`, `pyflakes`, `recursive-alias`, `ref-confusion`, `ref-version-mismatch`, `repojacking`, `require-expression-wrapping`, `self-repository`, `shell-syntax`, `shellcheck`, `stale-action-refs`, `superfluous-actions`, `template-injection`, `typosquat-uses`, `undefined-function`, `undefined-property`, `unknown-action-input`, `unlocked-install`, `unpinnable-action`, `unpinned-images`, `unpinned-tools`, `unpinned-uses`, `unsound-contains`, `unsound-prefix-match`, `unsound-ternary`, `unused-anchor`, `unused-ignore`, `unverified-download`, `use-trusted-publishing`, `yaml-syntax`.
 - **Caller-dependent**: `agentic-actions`, `bot-conditions`, `cache-poisoning`, `github-env` (its findings about untrusted input do not depend on the caller), `untrusted-artifact` and `untrusted-checkout`.
 - **Not applicable** because an action does not have what the rule checks, or because only the calling job can decide (`unused-baseline-entry` is about the baseline file, not about a workflow or an action): `anonymous-definition`, `comment-trigger-authorization`, `concurrency-cancels-prs`, `concurrency-cancels-release`, `concurrency-deadlock`, `concurrency-limits`, `conflicting-runner-labels`, `cron-too-frequent`, `cyclic-job-needs`, `dangerous-triggers`, `dependabot-cooldown`, `dependabot-execution`, `dependabot-missing-actions-update`, `dependabot-syntax`, `deprecated-runner-label`, `duplicate-job-id`, `duplicate-job-needs`, `duplicate-triggers`, `event-name-never-received`, `excessive-permissions`, `gate-job-skipped-on-failure`, `gh-without-token`, `hardcoded-container-credentials`, `hardcoded-registry-credentials`, `insufficient-permissions`, `invalid-activity-type`, `invalid-cron`, `invalid-event-config`, `invalid-event-filter`, `invalid-glob`, `invalid-label-pattern`, `invalid-local-workflow`, `invalid-permissions`, `invalid-timezone`, `invalid-workflow-call`, `invalid-workflow-call-input`, `invalid-workflow-dispatch-input`, `local-action-checkout`, `macos-gnu-flags`, `matrix-duplicate-value`, `matrix-invalid-exclude`, `missing-permissions`, `missing-timeout`, `missing-workflow-input`, `missing-workflow-secret`, `mutable-runner-label`, `overprovisioned-secrets`, `require-shell`, `required-actions`, `secrets-inherit`, `secrets-outside-env`, `self-hosted-runner`, `skipped-required-check`, `timeout-too-long`, `ubuntu-slim-limits`, `undefined-job-needs`, `undocumented-permissions`, `unknown-event`, `unknown-runner-label`, `unknown-workflow-input`, `unknown-workflow-secret`, `unmatched-branch-filter`, `unmatched-paths-filter`, `unreachable-required-check`, `unredacted-secrets`, `unused-baseline-entry`, `unused-job-output`, `unused-needs`, `unused-workflow-input`, `unused-workflow-secret`, `workflow-call-permissions`, `workflow-input-type`, `workflow-run-names`, `workflow-secret-scope`, `workflow-syntax`.
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## [3.2.0](https://github.com/jdx/arbitre/compare/v3.1.0...v3.2.0) - 2026-12-19
+
+### Added
+
+- add the persisted-credentials check for actions/checkout v6+ ([#457](https://github.com/jdx/arbitre/pull/457))
+
+### Other
+
+- *(release)* update the version to 3.1.0 in the download script, action.yml and the docs
+
 ## [3.1.0](https://github.com/jdx/arbitre/compare/v3.0.0...v3.1.0) - 2026-12-18
 
 ### Added

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.3](https://github.com/jdx/arbitre/compare/arbitre-data-v0.0.2...arbitre-data-v0.0.3) - 2026-12-19
+
+### Other
+
+- *(generate)* update the generated data tables ([#455](https://github.com/jdx/arbitre/pull/455))
+- *(release)* update the version to 3.1.0 in the download script, action.yml and the docs
+
 ## [0.0.2](https://github.com/jdx/arbitre/compare/arbitre-data-v0.0.1...arbitre-data-v0.0.2) - 2026-12-18
 
 ### Other

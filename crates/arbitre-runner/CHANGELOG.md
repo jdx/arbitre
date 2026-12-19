@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.3](https://github.com/jdx/arbitre/compare/arbitre-runner-v0.0.2...arbitre-runner-v0.0.3) - 2026-12-19
+
+### Other
+
+- make the deep tree tests fast on macOS ([#458](https://github.com/jdx/arbitre/pull/458))
+- do not depend on color, FHS paths or /etc symlinks ([#454](https://github.com/jdx/arbitre/pull/454))
+- *(release)* update the version to 3.1.0 in the download script, action.yml and the docs
+
 ## [0.0.2](https://github.com/jdx/arbitre/compare/arbitre-runner-v0.0.1...arbitre-runner-v0.0.2) - 2026-12-18
 
 ### Fixed

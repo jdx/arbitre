@@ -75,3 +75,12 @@ fn uppercase_version_quoted_words_and_data() {
     let e = lint(&wf(step, "      - run: |\n          test 'git pu\\\n          sh' = x\n"));
     assert!(!e[0].fix.as_ref().expect("fix").unsafe_);
 }
+
+#[test]
+fn a_shell_name_given_as_data_does_not_run_it() {
+    let step = "      - uses: actions/checkout@v7\n";
+    let e = lint(&wf(step, "      - run: |\n          test 'git pu\\\n          sh' = bash\n"));
+    assert!(!e[0].fix.as_ref().expect("fix").unsafe_);
+    let e = lint(&wf(step, "      - run: |\n          sudo bash -c 'git pu\\\n          sh'\n"));
+    assert!(e[0].fix.as_ref().expect("fix").unsafe_);
+}

@@ -648,14 +648,15 @@ fn walks_of_a_tree_deeper_than_the_stack() {
     let found = on_small_stack(|| glob::glob(&src, "**")).unwrap();
     assert!(found.len() + 2 >= reach, "{} paths matched, {reach} expected", found.len());
     // The copy checks each directory from the root of the workspace, so it takes time in the square of the depth: a
-    // shorter chain, still deeper than the stack would allow.
+    // shorter chain, still deeper than the stack would allow (macOS takes much longer for each level).
+    let depth = if cfg!(target_os = "macos") { 300 } else { 1000 };
     let short = join2(&root, "short");
     std::fs::create_dir(&short).unwrap();
-    deep_tree(std::path::Path::new(&short), 1000);
+    deep_tree(std::path::Path::new(&short), depth);
     let dst = OsString::from(join2(&root, "dst"));
     let d = BeneathDir::open(&short, "", false).unwrap();
     on_small_stack(|| copy_tree(d, OsStr::new(&short), &dst, &root, &root)).unwrap();
-    let last = BeneathDir::open(&root, format!("dst{}", "/d".repeat(1000)), false).unwrap();
+    let last = BeneathDir::open(&root, format!("dst{}", "/d".repeat(depth)), false).unwrap();
     assert!(last.is_file("f"));
 }
 

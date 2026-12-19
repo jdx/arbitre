@@ -1017,7 +1017,7 @@ pub(crate) fn deep_tree(root: &Path, depth: usize) {
     d.create_file("f", 0o644, true).unwrap();
 }
 
-/// Runs `f` on a thread with a stack of 256 KiB, far less than a walk with one call for each level of [`deep_tree`]
+/// Runs `f` on a thread with a stack of 32 KiB, far less than a walk with one call for each level of [`deep_tree`]
 /// needs. It makes sure first that the process may hold a directory open for each level.
 #[cfg(all(test, unix))]
 pub(crate) fn on_small_stack<T: Send>(f: impl FnOnce() -> T + Send) -> T {
@@ -1030,13 +1030,15 @@ pub(crate) fn on_small_stack<T: Send>(f: impl FnOnce() -> T + Send) -> T {
         }
     }
     std::thread::scope(|s| {
-        std::thread::Builder::new().stack_size(256 * 1024).spawn_scoped(s, f).unwrap().join().unwrap()
+        std::thread::Builder::new().stack_size(32 * 1024).spawn_scoped(s, f).unwrap().join().unwrap()
     })
 }
 
-/// The depth of the chains of directories that the tests of deep walks make.
+/// The depth of the chains of directories that the tests of deep walks make: past what a path can reach (`PATH_MAX`
+/// is 4096 on Linux and 1024 on macOS, and a level takes 2 bytes) and past what a recursive walk fits in the small
+/// stack. macOS needs less, and a chain of 3000 there takes minutes to make and walk.
 #[cfg(all(test, unix))]
-pub(crate) const DEEP: usize = 3000;
+pub(crate) const DEEP: usize = if cfg!(target_os = "macos") { 1000 } else { 3000 };
 
 #[cfg(test)]
 mod tests {

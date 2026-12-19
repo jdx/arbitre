@@ -74,6 +74,7 @@ pub mod overprovisioned_secrets;
 pub mod parallel_steps;
 pub mod paths_filter;
 pub mod permissions;
+pub mod persisted_credentials;
 pub mod pipeline_without_pipefail;
 pub mod pyflakes;
 pub mod ref_confusion;

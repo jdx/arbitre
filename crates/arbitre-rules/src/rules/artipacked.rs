@@ -20,7 +20,7 @@ use regex::Regex;
 
 use crate::pass::{Pass, VisitResult};
 use crate::rule::{ActionScope, Rule, RuleBase, RuleFactory};
-use crate::support::popular::comment_version;
+use crate::support::popular::comment_version_at;
 use crate::support::posture::{action_input, flatten_steps, step_action};
 use crate::support::run_context::analyze_script;
 
@@ -43,13 +43,13 @@ fn git_push_re() -> &'static Regex {
 /// `checkoutV1Re`: the refs of the first major version of actions/checkout.
 fn checkout_v1_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"^v?1(\.[0-9]+)*$").unwrap())
+    RE.get_or_init(|| Regex::new(r"(?i)^v?1(\.[0-9]+)*$").unwrap())
 }
 
 /// `checkoutV6Re`: the refs of actions/checkout from the sixth major version on.
-fn checkout_v6_re() -> &'static Regex {
+pub(crate) fn checkout_v6_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"^v?([6-9]|[1-9][0-9]+)(\.[0-9]+)*$").unwrap())
+    RE.get_or_init(|| Regex::new(r"(?i)^v?([6-9]|[1-9][0-9]+)(\.[0-9]+)*$").unwrap())
 }
 
 /// `gitPushingActions`: actions which push to the repository and rely on the credentials that actions/checkout
@@ -120,8 +120,45 @@ pub fn script_runs(e: &ExecRun, re: &Regex) -> bool {
             if PRINTING_COMMANDS.contains(&c.name.as_str()) {
                 return false;
             }
-            let raw: Vec<&str> = c.words.iter().map(|w| w.raw.as_str()).collect();
-            re.is_match(&raw.join(" "))
+            let join = |f: &dyn Fn(&arbitre_shell::runscript::Word) -> String| {
+                c.words.iter().map(|w| f(w)).collect::<Vec<_>>().join(" ")
+            };
+            // A command that only reads its arguments as data (`test gi"t" != pu"sh"`, `logger 'git push'`) runs
+            // nothing: only the text as written counts, as it always did
+            let data_only = matches!(
+                c.name.rsplit('/').next(),
+                Some(
+                    "test"
+                        | "["
+                        | "[["
+                        | "expr"
+                        | "grep"
+                        | "egrep"
+                        | "fgrep"
+                        | "cat"
+                        | "logger"
+                        | "tee"
+                        | "diff"
+                        | "cmp"
+                        | "true"
+                        | "false"
+                        | ":"
+                )
+            );
+            let raw = join(&|w| w.raw.clone());
+            if re.is_match(&raw) {
+                return true;
+            }
+            if data_only {
+                return false;
+            }
+            // With the quotes removed (`git pu"sh"` runs `git push`)
+            if re.is_match(&join(&|w| w.value.clone())) {
+                return true;
+            }
+            // A line continuation is removed like bash does in a script that a shell runs, however it is wrapped
+            // (`nice bash -c 'git pu\<newline>sh'`, `busybox sh -c ...`), so it is removed for every command that is not data-only
+            re.is_match(&join(&|w| w.raw.replace("\\\n", "")))
         });
     }
     re.is_match(&run.value)
@@ -144,12 +181,12 @@ fn uploads_workspace(steps: &[&Step]) -> bool {
 
 /// `stepSuffixFlags`: for the position i, whether some step from i on pushes with the credential of the checkout
 /// (`pushes`) or may rely on it (`needs`). The vectors have one more element than there are steps.
-struct StepSuffixFlags {
+pub(crate) struct StepSuffixFlags {
     pushes: Vec<bool>,
-    needs: Vec<bool>,
+    pub(crate) needs: Vec<bool>,
 }
 
-fn suffix_flags(steps: &[&Step]) -> StepSuffixFlags {
+pub(crate) fn suffix_flags(steps: &[&Step]) -> StepSuffixFlags {
     let n = steps.len();
     let mut f = StepSuffixFlags { pushes: vec![false; n + 1], needs: vec![false; n + 1] };
     for i in (0..n).rev() {
@@ -199,7 +236,7 @@ impl RuleArtipacked {
             return false;
         }
         let Some(c) = a.uses.as_ref().and_then(|u| self.comments.inline(u.pos.line)) else { return false };
-        comment_version(&c.text).is_some_and(|v| re.is_match(&v))
+        comment_version_at(&c.text, Some(r)).is_some_and(|v| re.is_match(&v.0))
     }
 }
 

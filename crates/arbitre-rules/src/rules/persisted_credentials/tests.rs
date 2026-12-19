@@ -47,3 +47,12 @@ fn fix_is_safe_unless_a_later_step_pushes() {
     let e = lint(&wf(step, "      - run: git push\n"));
     assert!(e[0].fix.as_ref().expect("fix").unsafe_);
 }
+
+#[test]
+fn ratchet_comment_and_line_continuation() {
+    let sha = "      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # ratchet:actions/checkout@v6\n";
+    assert_eq!(lint(&wf(sha, "")).len(), 1);
+    let step = "      - uses: actions/checkout@v7\n";
+    let e = lint(&wf(step, "      - run: |\n          bash -c 'git \\\n            push'\n"));
+    assert!(e[0].fix.as_ref().expect("fix").unsafe_);
+}

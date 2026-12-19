@@ -15,7 +15,7 @@ use arbitre_workflow::uses::RefKind;
 use super::artipacked::{checkout_v6_re, fix, suffix_flags};
 use crate::pass::{Pass, VisitResult};
 use crate::rule::{ActionScope, Rule, RuleBase, RuleFactory};
-use crate::support::popular::comment_version;
+use crate::support::popular::comment_version_at;
 use crate::support::posture::{action_input, flatten_steps, step_action};
 
 const NO_FIX_REASON: &str =
@@ -72,14 +72,16 @@ impl Pass for RulePersistedCredentials {
                     && a.uses
                         .as_ref()
                         .and_then(|u| self.comments.inline(u.pos.line))
-                        .and_then(|c| comment_version(&c.text))
+                        .and_then(|c| comment_version_at(&c.text, Some(&r)))
+                        .map(|v| v.0)
                         .is_some_and(|v| re.is_match(&v)));
             if !v6 {
                 continue; // earlier versions are the business of artipacked
             }
             let Some(uses) = &a.uses else { continue };
             // Computed once per job, for each position: a job with many checkouts must not rescan its steps
-            let unsafe_ = suffix.get_or_insert_with(|| suffix_flags(&steps)).needs[i + 1];
+            // The caller of a composite action may push with the credential, which cannot be seen from here
+            let unsafe_ = n.composite || suffix.get_or_insert_with(|| suffix_flags(&steps)).needs[i + 1];
             self.fixer.report(
                 &mut self.base,
                 "persisted-credentials",

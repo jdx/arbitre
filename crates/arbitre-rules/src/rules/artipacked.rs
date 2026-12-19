@@ -20,7 +20,7 @@ use regex::Regex;
 
 use crate::pass::{Pass, VisitResult};
 use crate::rule::{ActionScope, Rule, RuleBase, RuleFactory};
-use crate::support::popular::comment_version;
+use crate::support::popular::comment_version_at;
 use crate::support::posture::{action_input, flatten_steps, step_action};
 use crate::support::run_context::analyze_script;
 
@@ -120,7 +120,8 @@ pub fn script_runs(e: &ExecRun, re: &Regex) -> bool {
             if PRINTING_COMMANDS.contains(&c.name.as_str()) {
                 return false;
             }
-            let raw: Vec<&str> = c.words.iter().map(|w| w.raw.as_str()).collect();
+            // A line continuation inside a quoted argument (`bash -c 'git \<newline> push'`) joins the words
+            let raw: Vec<String> = c.words.iter().map(|w| w.raw.replace("\\\n", " ")).collect();
             re.is_match(&raw.join(" "))
         });
     }
@@ -199,7 +200,7 @@ impl RuleArtipacked {
             return false;
         }
         let Some(c) = a.uses.as_ref().and_then(|u| self.comments.inline(u.pos.line)) else { return false };
-        comment_version(&c.text).is_some_and(|v| re.is_match(&v))
+        comment_version_at(&c.text, Some(r)).is_some_and(|v| re.is_match(&v.0))
     }
 }
 

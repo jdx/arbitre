@@ -144,12 +144,12 @@ fn uploads_workspace(steps: &[&Step]) -> bool {
 
 /// `stepSuffixFlags`: for the position i, whether some step from i on pushes with the credential of the checkout
 /// (`pushes`) or may rely on it (`needs`). The vectors have one more element than there are steps.
-struct StepSuffixFlags {
+pub(crate) struct StepSuffixFlags {
     pushes: Vec<bool>,
-    needs: Vec<bool>,
+    pub(crate) needs: Vec<bool>,
 }
 
-fn suffix_flags(steps: &[&Step]) -> StepSuffixFlags {
+pub(crate) fn suffix_flags(steps: &[&Step]) -> StepSuffixFlags {
     let n = steps.len();
     let mut f = StepSuffixFlags { pushes: vec![false; n + 1], needs: vec![false; n + 1] };
     for i in (0..n).rev() {

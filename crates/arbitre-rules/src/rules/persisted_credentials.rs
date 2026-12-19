@@ -12,7 +12,7 @@ use arbitre_workflow::ast::{Job, Workflow};
 use arbitre_workflow::comments::CommentIndex;
 use arbitre_workflow::uses::RefKind;
 
-use super::artipacked::{checkout_v6_re, fix, needs_persisted_credentials};
+use super::artipacked::{checkout_v6_re, fix, suffix_flags};
 use crate::pass::{Pass, VisitResult};
 use crate::rule::{ActionScope, Rule, RuleBase, RuleFactory};
 use crate::support::popular::comment_version;
@@ -57,6 +57,7 @@ impl Pass for RulePersistedCredentials {
             return Ok(());
         }
         let steps = flatten_steps(n.steps.as_deref().unwrap_or_default());
+        let mut suffix = None;
         for (i, s) in steps.iter().enumerate() {
             let Some((a, r)) = step_action(s) else { continue };
             if !r.is_repo_action("actions/checkout") {
@@ -77,7 +78,8 @@ impl Pass for RulePersistedCredentials {
                 continue; // earlier versions are the business of artipacked
             }
             let Some(uses) = &a.uses else { continue };
-            let unsafe_ = needs_persisted_credentials(&steps[i + 1..]);
+            // Computed once per job, for each position: a job with many checkouts must not rescan its steps
+            let unsafe_ = suffix.get_or_insert_with(|| suffix_flags(&steps)).needs[i + 1];
             self.fixer.report(
                 &mut self.base,
                 "persisted-credentials",

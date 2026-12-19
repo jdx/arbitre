@@ -56,3 +56,10 @@ fn ratchet_comment_and_line_continuation() {
     let e = lint(&wf(step, "      - run: |\n          bash -c 'git \\\n            push'\n"));
     assert!(e[0].fix.as_ref().expect("fix").unsafe_);
 }
+
+#[test]
+fn line_continuation_inside_the_word_push() {
+    let step = "      - uses: actions/checkout@v7\n";
+    let e = lint(&wf(step, "      - run: |\n          bash -c 'git pu\\\n          sh'\n"));
+    assert!(e[0].fix.as_ref().expect("fix").unsafe_);
+}

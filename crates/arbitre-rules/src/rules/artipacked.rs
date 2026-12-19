@@ -120,8 +120,8 @@ pub fn script_runs(e: &ExecRun, re: &Regex) -> bool {
             if PRINTING_COMMANDS.contains(&c.name.as_str()) {
                 return false;
             }
-            // A line continuation inside a quoted argument (`bash -c 'git \<newline> push'`) joins the words
-            let raw: Vec<String> = c.words.iter().map(|w| w.raw.replace("\\\n", " ")).collect();
+            // A line continuation inside a quoted argument (`bash -c 'git \<newline> push'`) is removed like bash does
+            let raw: Vec<String> = c.words.iter().map(|w| w.raw.replace("\\\n", "")).collect();
             re.is_match(&raw.join(" "))
         });
     }

@@ -63,3 +63,15 @@ fn line_continuation_inside_the_word_push() {
     let e = lint(&wf(step, "      - run: |\n          bash -c 'git pu\\\n          sh'\n"));
     assert!(e[0].fix.as_ref().expect("fix").unsafe_);
 }
+
+#[test]
+fn uppercase_version_quoted_words_and_data() {
+    let sha = "      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # V6\n";
+    assert_eq!(lint(&wf(sha, "")).len(), 1);
+    let step = "      - uses: actions/checkout@v7\n";
+    let e = lint(&wf(step, "      - run: git pu\"sh\"\n"));
+    assert!(e[0].fix.as_ref().expect("fix").unsafe_);
+    // a continuation in data is not a script
+    let e = lint(&wf(step, "      - run: |\n          test 'git pu\\\n          sh' = x\n"));
+    assert!(!e[0].fix.as_ref().expect("fix").unsafe_);
+}

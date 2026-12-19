@@ -43,13 +43,13 @@ fn git_push_re() -> &'static Regex {
 /// `checkoutV1Re`: the refs of the first major version of actions/checkout.
 fn checkout_v1_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"^v?1(\.[0-9]+)*$").unwrap())
+    RE.get_or_init(|| Regex::new(r"(?i)^v?1(\.[0-9]+)*$").unwrap())
 }
 
 /// `checkoutV6Re`: the refs of actions/checkout from the sixth major version on.
 pub(crate) fn checkout_v6_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"^v?([6-9]|[1-9][0-9]+)(\.[0-9]+)*$").unwrap())
+    RE.get_or_init(|| Regex::new(r"(?i)^v?([6-9]|[1-9][0-9]+)(\.[0-9]+)*$").unwrap())
 }
 
 /// `gitPushingActions`: actions which push to the repository and rely on the credentials that actions/checkout
@@ -120,9 +120,20 @@ pub fn script_runs(e: &ExecRun, re: &Regex) -> bool {
             if PRINTING_COMMANDS.contains(&c.name.as_str()) {
                 return false;
             }
-            // A line continuation inside a quoted argument (`bash -c 'git \<newline> push'`) is removed like bash does
-            let raw: Vec<String> = c.words.iter().map(|w| w.raw.replace("\\\n", "")).collect();
-            re.is_match(&raw.join(" "))
+            let join = |f: &dyn Fn(&arbitre_shell::runscript::Word) -> String| {
+                c.words.iter().map(|w| f(w)).collect::<Vec<_>>().join(" ")
+            };
+            // As written, and with the quotes removed (`git pu"sh"` runs `git push`)
+            if re.is_match(&join(&|w| w.raw.clone())) || re.is_match(&join(&|w| w.value.clone())) {
+                return true;
+            }
+            // A script passed to a shell: a line continuation in it is removed like bash does
+            // (`bash -c 'git pu\<newline>sh'`), but in data (`test 'a\<newline>b'`) it stays
+            let runs_shell = c
+                .words
+                .iter()
+                .any(|w| matches!(w.value.rsplit('/').next(), Some("bash" | "sh" | "zsh" | "dash" | "ksh" | "eval")));
+            runs_shell && re.is_match(&join(&|w| w.raw.replace("\\\n", "")))
         });
     }
     re.is_match(&run.value)

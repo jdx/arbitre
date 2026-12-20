@@ -9,7 +9,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::io;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use arbitre_core::gofmt::go_quote;
 
@@ -441,9 +441,18 @@ struct Memo {
     callers: HashMap<String, Arc<ActionCallers>>,
 }
 
+/// The action files found by searching the repository (`standard_action_dirs`), computed lazily when a caller asks
+/// for all actions of the repository ([`CallGraph::action_paths`] or [`CallGraph::not_utf8_action_paths`]). Building
+/// the graph for explicit files skips that walk because every action reachable from a workflow is already loaded by
+/// following `uses:` edges from `.github/workflows`.
+struct StandardActions {
+    action_paths: Vec<String>,
+    not_utf8_action_paths: Vec<String>,
+}
+
 /// The call graph of the workflows and actions of one repository (`callGraph`). It is built by `new` and then
-/// read-only, except for the memoized queries, which a mutex guards: the graph can be shared by the threads which lint
-/// the files of the repository.
+/// read-only, except for the memoized queries and the lazy repository action search: the graph can be shared by the
+/// threads which lint the files of the repository.
 pub struct CallGraph {
     root: String,
     /// The nodes each node calls. An action which does not exist on disk has no entry.
@@ -455,8 +464,9 @@ pub struct CallGraph {
     actions: HashMap<String, Option<Workflow>>,
     /// The files the actions were read from, relative to the root with "/".
     action_files: HashMap<String, String>,
-    /// The action files in the usual places whose paths are not valid UTF-8, as [`ActionFiles`] shows them.
-    not_utf8_action_files: Vec<String>,
+    /// All action paths of the repository, discovered lazily on first call to `action_paths` or
+    /// `not_utf8_action_paths`.
+    standard_actions: OnceLock<StandardActions>,
     /// The reverse of `callees`, each sorted by path.
     callers: HashMap<GraphNode, Vec<GraphNode>>,
     /// The steps of a node that run the local action of another node.
@@ -476,6 +486,22 @@ fn read_text(path: &str) -> Option<String> {
     arbitre_yaml::decode_first_document(&fs::read(path).ok()?).ok()
 }
 
+/// Reads and parses the metadata of the action in `dir` (relative to `root` with "/"), if there is any.
+/// Returns `(rel, parsed)`: `parsed` is `None` when the file exists but does not parse as an action.
+fn read_action_file(root: &str, dir: &str) -> Option<(String, Option<Workflow>)> {
+    for name in ACTION_FILE_NAMES {
+        let rel = gopath::join(&[dir, name]);
+        if !is_action_path(&rel) {
+            continue; // a file directly in the workflows directory is a workflow, which is linted as one
+        }
+        let Ok(src) = fs::read(gopath::join(&[root, &rel])) else { continue };
+        // A file that does not parse is still linted, which reports why, and has no steps to follow
+        let w = arbitre_yaml::decode_first_document(&src).ok().and_then(|s| parse_action(&s).0);
+        return Some((rel, w));
+    }
+    None
+}
+
 impl CallGraph {
     /// Builds the call graph of the repository in `root` (`newCallGraph`), without the concurrency groups.
     pub fn new(root: &str) -> CallGraph {
@@ -491,7 +517,7 @@ impl CallGraph {
             workflow_files: HashMap::new(),
             actions: HashMap::new(),
             action_files: HashMap::new(),
-            not_utf8_action_files: Vec::new(),
+            standard_actions: OnceLock::new(),
             callers: HashMap::new(),
             calls: HashMap::new(),
             groups: HashMap::new(),
@@ -532,15 +558,9 @@ impl CallGraph {
             }
         }
 
-        // Actions in the usual places have no caller necessarily, but they are nodes of the graph.
-        let (dirs, not_utf8) = standard_action_dirs(root);
-        for d in dirs {
-            g.add_node(&GraphNode::action(d), &mut queue);
-        }
-        g.not_utf8_action_files = not_utf8;
-
         // Load the actions the workflows call, and the ones those call, until nothing is new. This also terminates on
-        // a cycle because every directory is loaded once.
+        // a cycle because every directory is loaded once. Uncalled actions in the rest of the repository are searched
+        // lazily in `standard_actions()` only when `action_paths` or `not_utf8_action_paths` is requested.
         while let Some(n) = queue.pop_front() {
             if n.kind == NodeKind::Action {
                 g.load_action(&n, &mut queue);
@@ -593,23 +613,13 @@ impl CallGraph {
 
     /// Reads and parses the metadata of the action in the directory, if there is any.
     fn load_action(&mut self, n: &GraphNode, queue: &mut VecDeque<GraphNode>) {
-        for name in ACTION_FILE_NAMES {
-            let rel = gopath::join(&[&n.path, name]);
-            if !is_action_path(&rel) {
-                continue; // a file directly in the workflows directory is a workflow, which is linted as one
-            }
-            let Ok(src) = fs::read(gopath::join(&[&self.root, &rel])) else { continue };
-            // A file that does not parse is still linted, which reports why, and has no steps to follow
-            self.action_files.insert(n.path.clone(), rel);
-            let Some(w) = arbitre_yaml::decode_first_document(&src).ok().and_then(|s| parse_action(&s).0) else {
-                return;
-            };
-            for j in w.jobs.iter().flat_map(|m| m.values()) {
-                self.add_step_edges(n, j.steps.as_deref().unwrap_or_default(), queue);
-            }
-            self.actions.insert(n.path.clone(), Some(w));
-            return;
+        let Some((rel, w)) = read_action_file(&self.root, &n.path) else { return };
+        self.action_files.insert(n.path.clone(), rel);
+        let Some(w) = w else { return };
+        for j in w.jobs.iter().flat_map(|m| m.values()) {
+            self.add_step_edges(n, j.steps.as_deref().unwrap_or_default(), queue);
         }
+        self.actions.insert(n.path.clone(), Some(w));
     }
 
     /// The root directory of the repository.
@@ -637,22 +647,57 @@ impl CallGraph {
         self.callees.get(n).map(Vec::as_slice).unwrap_or_default()
     }
 
+    /// Searches the repository for uncalled actions on first demand, and follows any local actions they call so
+    /// `action_paths` and `not_utf8_action_paths` return the same set as an eager search.
+    fn standard_actions(&self) -> &StandardActions {
+        self.standard_actions.get_or_init(|| {
+            let (dirs, not_utf8) = standard_action_dirs(&self.root);
+            let mut seen: HashSet<String> = self.actions.keys().cloned().collect();
+            let mut action_files: HashMap<String, String> = self.action_files.clone();
+            let mut queue: VecDeque<String> = VecDeque::new();
+            for d in dirs {
+                if seen.insert(d.clone()) {
+                    queue.push_back(d);
+                }
+            }
+            while let Some(dir) = queue.pop_front() {
+                let Some((rel, w)) = read_action_file(&self.root, &dir) else { continue };
+                action_files.insert(dir, rel);
+                let Some(w) = w else { continue };
+                for j in w.jobs.iter().flat_map(|m| m.values()) {
+                    walk_steps(j.steps.as_deref().unwrap_or_default(), &mut |s| {
+                        if let Some(Exec::Action(a)) = &s.exec
+                            && let Some(uses) = &a.uses
+                            && let Some(t) = local_target(&uses.value)
+                            && t.kind == NodeKind::Action
+                            && seen.insert(t.path.clone())
+                        {
+                            queue.push_back(t.path);
+                        }
+                    });
+                }
+            }
+            let mut action_paths: Vec<String> =
+                action_files.values().map(|rel| gopath::join(&[&self.root, rel])).collect();
+            action_paths.sort();
+            let mut not_utf8_action_paths: Vec<String> =
+                not_utf8.iter().map(|rel| gopath::join(&[&self.root, rel])).collect();
+            not_utf8_action_paths.sort();
+            StandardActions { action_paths, not_utf8_action_paths }
+        })
+    }
+
     /// The metadata files of all actions of the repository (`actionPaths`): the ones in the usual places and the ones
     /// which a local `uses:` refers to. The paths are the root joined with their relative paths, sorted.
     pub fn action_paths(&self) -> Vec<String> {
-        let mut ret: Vec<String> = self.action_files.values().map(|rel| gopath::join(&[&self.root, rel])).collect();
-        ret.sort();
-        ret
+        self.standard_actions().action_paths.clone()
     }
 
     /// The metadata files of the actions in the usual places whose paths are not valid UTF-8 (on Unix), as
     /// [`ActionFiles`] shows them, joined to the root and sorted. v2 lints them; the port cannot name them, so they are
     /// not in [`CallGraph::action_paths`], and a run of the repository is an error rather than one which skips them.
     pub fn not_utf8_action_paths(&self) -> Vec<String> {
-        let mut ret: Vec<String> =
-            self.not_utf8_action_files.iter().map(|rel| gopath::join(&[&self.root, rel])).collect();
-        ret.sort();
-        ret
+        self.standard_actions().not_utf8_action_paths.clone()
     }
 
     /// The events of the workflow, which is read again when the first caller of an action asks for them

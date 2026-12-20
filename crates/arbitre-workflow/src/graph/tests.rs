@@ -512,3 +512,52 @@ fn workflow_trigger_events_and_actor_events() {
     a.action.as_mut().unwrap().callers = Some(g.callers_of(".github/actions/unused"));
     assert_eq!(a.caller_warning(), "");
 }
+
+#[test]
+fn call_graph_defers_repository_action_walk_until_action_paths() {
+    let root = TempDir::new();
+    let r = root.path();
+    fs::create_dir_all(format!("{r}/.github/workflows")).unwrap();
+    fs::create_dir_all(format!("{r}/.github/actions/called")).unwrap();
+    fs::create_dir_all(format!("{r}/.github/actions/uncalled")).unwrap();
+    fs::create_dir_all(format!("{r}/testdata/helper")).unwrap();
+    fs::write(
+        format!("{r}/.github/workflows/ci.yml"),
+        "on: push\njobs:\n  j:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./.github/actions/called\n",
+    )
+    .unwrap();
+    fs::write(
+        format!("{r}/.github/actions/called/action.yml"),
+        "name: called\ndescription: c\nruns:\n  using: composite\n  steps: []\n",
+    )
+    .unwrap();
+    // An uncalled action that itself calls a local action in a skipped search directory
+    fs::write(
+        format!("{r}/.github/actions/uncalled/action.yml"),
+        "name: uncalled\ndescription: u\nruns:\n  using: composite\n  steps:\n    - uses: ./testdata/helper\n",
+    )
+    .unwrap();
+    fs::write(
+        format!("{r}/testdata/helper/action.yml"),
+        "name: helper\ndescription: h\nruns:\n  using: composite\n  steps: []\n",
+    )
+    .unwrap();
+
+    let g = CallGraph::new(r);
+    assert!(g.standard_actions.get().is_none(), "CallGraph::new must not walk the repository eagerly");
+    assert_eq!(caller_names(&g.callers_of(".github/actions/called")), [".github/workflows/ci.yml"]);
+    assert!(g.callers_of(".github/actions/uncalled").callers.is_empty());
+    assert!(g.action(".github/actions/called").is_some());
+    assert_eq!(g.action_file(".github/actions/called"), Some(".github/actions/called/action.yml"));
+    assert!(g.standard_actions.get().is_none(), "workflow and caller queries must not trigger the repo walk");
+
+    assert_eq!(
+        g.action_paths(),
+        [
+            format!("{r}/.github/actions/called/action.yml"),
+            format!("{r}/.github/actions/uncalled/action.yml"),
+            format!("{r}/testdata/helper/action.yml"),
+        ]
+    );
+    assert!(g.standard_actions.get().is_some());
+}

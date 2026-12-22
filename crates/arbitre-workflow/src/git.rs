@@ -260,6 +260,60 @@ mod tests {
         assert_eq!(clean_git_env(&env), ["PATH=/bin", "GIT_CEILING_DIRECTORIES=/", "GIT_TERMINAL_PROMPT=0"]);
     }
 
+    /// Under the variables of a git hook, `git_command` writes to the repository of its directory. The test runs itself
+    /// again in a child process which has them, since the tests of this process share its environment.
+    #[test]
+    fn git_command_ignores_hook_variables() {
+        const FIXTURE: &str = "ARBITRE_TEST_GIT_FIXTURE";
+        let run = |dir: &Path, args: &[&str]| {
+            let out = git_command()
+                .current_dir(dir)
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"])
+                .args(["-c", "core.hooksPath=no-hooks"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+            String::from_utf8(out.stdout).unwrap()
+        };
+        if let Some(fixture) = std::env::var_os(FIXTURE) {
+            let fixture = Path::new(&fixture);
+            run(fixture, &["init", "-q"]);
+            std::fs::write(fixture.join("fixture.txt"), "x").unwrap();
+            run(fixture, &["add", "."]);
+            run(fixture, &["commit", "-q", "-m", "fixture"]);
+            return;
+        }
+        if git_command().arg("--version").output().is_err() {
+            eprintln!("git is not installed");
+            return;
+        }
+        let d = std::env::temp_dir().join(format!("arbitre-git-hook-env-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (hooked, fixture) = (d.join("hooked"), d.join("fixture"));
+        std::fs::create_dir_all(&hooked).unwrap();
+        std::fs::create_dir_all(&fixture).unwrap();
+        run(&hooked, &["init", "-q"]);
+        run(&hooked, &["commit", "-q", "--allow-empty", "-m", "hooked"]);
+        let state = || {
+            let config = std::fs::read(hooked.join(".git/config")).unwrap();
+            (run(&hooked, &["log", "--format=%H"]), run(&hooked, &["ls-files", "--stage"]), config)
+        };
+        let before = state();
+        let out = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "git::tests::git_command_ignores_hook_variables"])
+            .env(FIXTURE, &fixture)
+            .env("GIT_DIR", hooked.join(".git"))
+            .env("GIT_WORK_TREE", &hooked)
+            .env("GIT_INDEX_FILE", hooked.join(".git/index"))
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
+        assert_eq!(state(), before);
+        assert_eq!(run(&fixture, &["log", "--format=%s"]), "fixture\n");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
     #[test]
     fn read_command_args() {
         let Ok(cmd) = git_read_command("/repo", ["ls-files", "-z"]) else { return };

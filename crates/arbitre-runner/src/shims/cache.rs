@@ -132,7 +132,7 @@ fn run_cache_shim(
         say("the cache is off (--cache=off), so nothing is restored or saved");
         return (StepResult::of("success", ""), Some(eff));
     };
-    let scopes = cache_scopes(&jr.e.cfg);
+    let scopes = cache_scopes(&jr.e.cfg.input);
     let cj = CacheJob { work: jr.work.clone(), home: jr.rd.home.clone(), pr: jr.pr.clone(), shared: jr.shared.clone() };
     if !restore {
         let (res, eff) = save_cache(&cj, &store, &scopes, &plan);

@@ -333,8 +333,9 @@ impl RunDir {
 }
 
 /// `CopyWorkspace`: fills dst with what a fresh checkout of the repository at src plus its working changes would hold:
-/// the tracked files and the untracked files that git does not ignore, and the .git directory. Without git it copies
-/// everything. The .arbitre directory is never copied. Files are cloned where the file system can (btrfs, xfs,
+/// the tracked files and the untracked files that git does not ignore, and the .git directory. A directory without .git
+/// is copied whole; in a checkout where git cannot list the files the copy fails, since the ignored ones (local
+/// credentials among them) would be copied too. The .arbitre directory is never copied. Files are cloned where the file system can (btrfs, xfs,
 /// APFS) and copied otherwise; they are never hard-linked, because a step that writes to a link would change the
 /// original.
 pub fn copy_workspace(src: &str, dst: &str) -> Result<(), String> {
@@ -366,21 +367,24 @@ fn list_workspace_files(src: &Path) -> Result<Vec<OsString>, String> {
             .arg(src)
             .args(["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
             .stdin(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .output();
-        if let Ok(out) = out
-            && out.status.success()
-        {
-            let mut seen = std::collections::HashSet::new();
-            let mut files = Vec::new();
-            for f in out.stdout.split(|b| *b == 0) {
-                if f.is_empty() || f == b".arbitre" || f.starts_with(b".arbitre/") || !seen.insert(f) {
-                    continue;
-                }
-                files.push(os_from_bytes(f));
-            }
-            return Ok(files);
+            .output()
+            .map_err(|e| format!("cannot run git, which is needed to leave out the ignored files: {e}"))?;
+        if !out.status.success() {
+            let why = String::from_utf8_lossy(&out.stderr);
+            return Err(format!(
+                "git cannot list the files of the checkout, so the ignored ones cannot be left out: {}",
+                why.trim()
+            ));
         }
+        let mut seen = std::collections::HashSet::new();
+        let mut files = Vec::new();
+        for f in out.stdout.split(|b| *b == 0) {
+            if f.is_empty() || f == b".arbitre" || f.starts_with(b".arbitre/") || !seen.insert(f) {
+                continue;
+            }
+            files.push(os_from_bytes(f));
+        }
+        return Ok(files);
     }
     let mut files = Vec::new();
     walk_files(src, &mut files).map_err(|e| e.to_string())?;
@@ -639,6 +643,23 @@ mod tests {
         assert!(!out.stdout.is_empty(), "expected the changes to show in the copy");
         let _ = std::fs::remove_dir_all(&src);
         let _ = std::fs::remove_dir_all(dir(&dst));
+    }
+
+    /// A checkout that git refuses is not copied: walking it instead would take the ignored files with it.
+    #[test]
+    fn copy_workspace_fails_when_git_cannot_list_the_files() {
+        let src = temp_dir("git-broken-src");
+        write(&src, ".git", "gitdir: nowhere\n", 0o644);
+        write(&src, ".gitignore", ".env\n", 0o644);
+        write(&src, ".env", "TOKEN=x", 0o600);
+
+        let root = temp_dir("git-broken-dst");
+        let dst = join2(&root, "work");
+        let err = copy_workspace(&src, &dst).unwrap_err();
+        assert!(err.contains("ignored"), "{err}");
+        assert!(std::fs::symlink_metadata(join2(&dst, ".env")).is_err(), "the ignored file was copied");
+        let _ = std::fs::remove_dir_all(&src);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A name that is not UTF-8 is legal on Linux: a tracked file, an untracked one and an entry of .git with such a

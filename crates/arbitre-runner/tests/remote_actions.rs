@@ -102,7 +102,6 @@ impl HomeRepo {
         let dir = base.join("repo");
         std::fs::create_dir_all(dir.join(".github/workflows")).ok()?;
         let r = HomeRepo { base, dir };
-        std::fs::create_dir(r.dir.join(".git")).unwrap();
         r.set_workflow(workflow);
         std::fs::write(r.dir.join("tracked.txt"), "original\n").unwrap();
         Some(r)

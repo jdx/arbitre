@@ -70,7 +70,6 @@ fn golden_transcripts() {
         let state = format!("{base}/state");
         let wf = format!("{dir}/.github/workflows");
         std::fs::create_dir_all(&wf).unwrap();
-        std::fs::create_dir(format!("{dir}/.git")).unwrap();
         std::fs::write(format!("{wf}/{name}.yml"), &src).unwrap();
         std::fs::write(format!("{dir}/README.md"), "hi\n").unwrap();
         std::fs::create_dir_all(format!("{dir}/sub")).unwrap();

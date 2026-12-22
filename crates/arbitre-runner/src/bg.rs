@@ -192,7 +192,6 @@ pub(crate) mod tests {
     /// not ended after a minute (its thread is left behind).
     pub(crate) fn run_workflow(workflow: &str, args: &[&str]) -> Option<(i32, String)> {
         let t = crate::fetch::tests::TempDir::new();
-        std::fs::create_dir_all(t.0.join(".git")).unwrap();
         std::fs::create_dir_all(t.0.join(".github/workflows")).unwrap();
         std::fs::write(t.0.join(".github/workflows/w.yml"), workflow).unwrap();
         let mut all: Vec<String> = ["-C", &t.0.to_string_lossy(), "w", "--no-lint", "--sandbox=off", "--no-cache"]

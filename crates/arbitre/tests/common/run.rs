@@ -128,7 +128,6 @@ pub fn home_repo(workflow: &str) -> Option<HomeRepo> {
         return None;
     }
     let r = HomeRepo { state: base.join("state"), base, dir, env: Vec::new() };
-    std::fs::create_dir(r.dir.join(".git")).unwrap();
     r.set_workflow(workflow);
     std::fs::write(r.dir.join("tracked.txt"), "original\n").unwrap();
     Some(r)

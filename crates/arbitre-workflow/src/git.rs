@@ -47,6 +47,23 @@ pub fn clean_git_env<S: AsRef<str>>(env: &[S]) -> Vec<String> {
         .collect()
 }
 
+/// Removes from the environment of `cmd` the variables of this process which redirect git.
+pub fn remove_git_redirecting_env(cmd: &mut Command) {
+    for (name, _) in std::env::vars_os() {
+        if name.to_str().is_some_and(is_git_redirecting_env) {
+            cmd.env_remove(name);
+        }
+    }
+}
+
+/// `git`, which finds its repository from the directory it runs in and not from the environment. Tests make their
+/// repositories with it: under a git hook, an inherited GIT_DIR would make them commit to the repository of the hook.
+pub fn git_command() -> Command {
+    let mut cmd = Command::new("git");
+    remove_git_redirecting_env(&mut cmd);
+    cmd
+}
+
 /// The command `git <args>` run in the directory `dir`, for reading a repository (`gitReadCommand`): it does not take
 /// the repository from the environment, does not write the index or take its lock (`--no-optional-locks`), and does
 /// not quote the names of the files (`core.quotepath`). Run it with [`output_until`] to bound it in time, as v2 does
@@ -61,11 +78,7 @@ where
 {
     let mut cmd = Command::new(look_path("git")?);
     cmd.args(["--no-optional-locks", "-c", "core.quotepath=false", "-C"]).arg(dir).args(args);
-    for (name, _) in std::env::vars_os() {
-        if name.to_str().is_some_and(is_git_redirecting_env) {
-            cmd.env_remove(name);
-        }
-    }
+    remove_git_redirecting_env(&mut cmd);
     Ok(cmd)
 }
 

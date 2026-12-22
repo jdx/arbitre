@@ -361,7 +361,7 @@ pub fn copy_workspace(src: &str, dst: &str) -> Result<(), String> {
 /// longer name the file, which would then be missing from the copy.
 fn list_workspace_files(src: &Path) -> Result<Vec<OsString>, String> {
     if std::fs::symlink_metadata(src.join(".git")).is_ok() {
-        let out = std::process::Command::new("git")
+        let out = arbitre_workflow::git::git_command()
             .arg("-C")
             .arg(src)
             .args(["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
@@ -562,8 +562,6 @@ fn short_hash(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(unix)]
-    use std::process::Command;
 
     fn temp_dir(tag: &str) -> String {
         let d = std::env::temp_dir().join(format!("arbitre-rundir-{tag}-{}", std::process::id()));
@@ -582,13 +580,13 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn copy_workspace_git() {
-        if Command::new("git").arg("--version").output().is_err() {
+        if arbitre_workflow::git::git_command().arg("--version").output().is_err() {
             eprintln!("skipped: git is needed");
             return;
         }
         let src = temp_dir("git-src");
         let git = |args: &[&str]| {
-            let out = Command::new("git")
+            let out = arbitre_workflow::git::git_command()
                 .args(["-C", &src, "-c", "user.name=t", "-c", "user.email=t@t"])
                 .args(args)
                 .output()
@@ -634,7 +632,7 @@ mod tests {
         std::fs::write(join2(&dst, "tracked.txt"), "changed").unwrap();
         assert_eq!(std::fs::read_to_string(join2(&src, "tracked.txt")).unwrap(), "tracked", "the original changed");
         // and the copy is a working repository
-        let out = Command::new("git").args(["-C", &dst, "status", "--porcelain"]).output().unwrap();
+        let out = arbitre_workflow::git::git_command().args(["-C", &dst, "status", "--porcelain"]).output().unwrap();
         assert!(out.status.success(), "git status in the copy");
         assert!(!out.stdout.is_empty(), "expected the changes to show in the copy");
         let _ = std::fs::remove_dir_all(&src);
@@ -650,7 +648,7 @@ mod tests {
     fn copy_workspace_keeps_names_that_are_not_utf8() {
         use std::ffi::OsStr;
         use std::os::unix::ffi::OsStrExt;
-        if Command::new("git").arg("--version").output().is_err() {
+        if arbitre_workflow::git::git_command().arg("--version").output().is_err() {
             eprintln!("skipped: git is needed");
             return;
         }
@@ -659,7 +657,7 @@ mod tests {
         let path = |d: &Path, rel: &[u8]| d.join(OsStr::from_bytes(rel));
         std::fs::create_dir_all(path(&src, b"d\xff")).unwrap();
         let git = |args: &[&str]| {
-            let out = Command::new("git")
+            let out = arbitre_workflow::git::git_command()
                 .arg("-C")
                 .arg(&src)
                 .args(["-c", "user.name=t", "-c", "user.email=t@t"])

@@ -548,7 +548,7 @@ diff --git a/b.yaml b/b.yaml
         )
         .unwrap();
         let git = |args: &[&str]| {
-            let out = std::process::Command::new("git")
+            let out = arbitre_workflow::git::git_command()
                 .args(["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"])
                 .args(args)
                 .current_dir(&d)
@@ -584,13 +584,10 @@ diff --git a/b.yaml b/b.yaml
         let clean = "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n";
         std::fs::write(&wf, clean).unwrap();
         let git = |args: &[&str]| {
-            let out = std::process::Command::new("git")
+            let out = arbitre_workflow::git::git_command()
                 .args(["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"])
                 .args(args)
                 .current_dir(&d)
-                .env_remove("GIT_DIR")
-                .env_remove("GIT_WORK_TREE")
-                .env_remove("GIT_INDEX_FILE")
                 .output()
                 .unwrap();
             assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));

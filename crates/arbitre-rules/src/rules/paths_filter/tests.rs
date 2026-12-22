@@ -276,7 +276,8 @@ fn git_listing_has_a_deadline() {
     // A git that does not answer is one that cannot say: v2 gives it 30 seconds, then walks the tree
     let dir = temp_dir();
     let git = |args: &[&str]| {
-        let ok = std::process::Command::new("git").arg("-C").arg(&dir).args(args).status().is_ok_and(|s| s.success());
+        let ok =
+            arbitre_workflow::git::git_command().arg("-C").arg(&dir).args(args).status().is_ok_and(|s| s.success());
         assert!(ok, "git {args:?}");
     };
     git(&["init", "-q", "."]);

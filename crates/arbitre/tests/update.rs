@@ -435,7 +435,7 @@ fn stops_on_an_unusable_changed_since() {
     let path = dir.join(".github/workflows/ci.yaml");
     let src = wf("example/action@v1.3.0");
     std::fs::write(&path, &src).unwrap();
-    let ok = std::process::Command::new("git").args(["init", "-q"]).current_dir(&dir).status();
+    let ok = arbitre_workflow::git::git_command().args(["init", "-q"]).current_dir(&dir).status();
     if !ok.is_ok_and(|s| s.success()) {
         eprintln!("git is not usable");
         return;

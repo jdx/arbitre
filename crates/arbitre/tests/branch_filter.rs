@@ -4,7 +4,6 @@
 mod common;
 
 use std::path::Path;
-use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -12,7 +11,7 @@ use arbitre::project::Project;
 use arbitre::{Linter, LinterOptions, Output};
 use arbitre_config::parse_config;
 use arbitre_github::FixtureGitHubClient;
-use arbitre_workflow::git::is_git_redirecting_env;
+use arbitre_workflow::git::git_command;
 
 const ID: &str = "unmatched-branch-filter";
 const WF: &str = ".github/workflows/ci.yaml";
@@ -22,7 +21,7 @@ const PEDANTIC: &str = "profile: default\nrules:\n  unmatched-branch-filter:\n  
 
 /// Whether git can be run; the tests say so and pass without it, as the Go tests skip.
 fn has_git() -> bool {
-    let ok = Command::new("git").arg("--version").output().is_ok_and(|o| o.status.success());
+    let ok = git_command().arg("--version").output().is_ok_and(|o| o.status.success());
     if !ok {
         eprintln!("git is not installed");
     }
@@ -40,17 +39,12 @@ fn new_dir(name: &str) -> String {
 /// and without the variables of the environment which point git elsewhere.
 fn git_run(dir: &str, args: &[&str]) {
     let hooks = format!("{}/no-hooks", new_dir("hooks"));
-    let mut cmd = Command::new("git");
+    let mut cmd = git_command();
     cmd.args(["-c", &format!("core.hooksPath={hooks}")]);
     if !dir.is_empty() {
         cmd.args(["-C", dir]);
     }
     cmd.args(args);
-    for (name, _) in std::env::vars_os() {
-        if name.to_str().is_some_and(is_git_redirecting_env) {
-            cmd.env_remove(name);
-        }
-    }
     let out = cmd.output().unwrap();
     assert!(
         out.status.success(),

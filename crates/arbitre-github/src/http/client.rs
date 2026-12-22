@@ -551,7 +551,11 @@ impl HttpGitHubClient {
             repo.to_lowercase(),
             sha.to_lowercase()
         );
-        if self.cache_scope.is_empty() { name } else { format!("{name} {}", self.graphql_url()) }
+        if self.cache_scope.is_empty() {
+            return name;
+        }
+        // Hashed: the name is written to disk and to the debug output, and the URL may hold a secret
+        format!("{name} {}", cache_key("graphql", &self.graphql_url()))
     }
 
     /// `scope`: tells apart the cached answers of different API hosts and credentials. A scope which the user names

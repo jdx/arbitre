@@ -1,10 +1,10 @@
 //! The cases of action_graph_test.go and action_dirs_test.go.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
+use crate::git::git_command;
 
 /// A temporary directory, removed when dropped.
 pub(crate) struct TempDir(String);
@@ -376,13 +376,13 @@ fn write_action_tree(root: &str, dirs: &[&str]) {
 }
 
 fn run_git(dir: &str, args: &[&str]) {
-    let out = Command::new("git").current_dir(dir).args(args).output().unwrap();
+    let out = git_command().current_dir(dir).args(args).output().unwrap();
     assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
 }
 
 #[test]
 fn standard_action_dirs_uses_git_listing() {
-    if Command::new("git").arg("--version").output().is_err() {
+    if git_command().arg("--version").output().is_err() {
         eprintln!("git is not installed");
         return;
     }
@@ -456,7 +456,7 @@ fn action_files_whose_paths_are_not_utf8() {
     assert_eq!(g.action_paths(), want_dirs.map(|d| gopath::join(&[r, d, "action.yml"])));
 
     // The listing of git, which is bytes
-    if Command::new("git").arg("--version").output().is_err() {
+    if git_command().arg("--version").output().is_err() {
         eprintln!("git is not installed");
         return;
     }

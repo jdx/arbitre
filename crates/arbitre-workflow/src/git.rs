@@ -32,6 +32,25 @@ const GIT_REDIRECTING_ENV: &[&str] = &[
     "GIT_CONFIG_COUNT",
 ];
 
+/// Whether the variable points git to another repository or index, or `git config` to another file. The other variables
+/// of `GIT_REDIRECTING_ENV` choose the configuration, which can be what lets git read the repository at all
+/// (`safe.directory`) or what it ignores (`core.excludesFile`).
+fn is_git_repository_env(name: &str) -> bool {
+    is_git_redirecting_env(name) && (name == "GIT_CONFIG" || !name.starts_with("GIT_CONFIG"))
+}
+
+/// `git`, which finds its repository from the directory it runs in and keeps the configuration of the environment: for
+/// the runner, which must see the workspace as the git of the user does.
+pub fn git_workspace_command() -> Command {
+    let mut cmd = Command::new("git");
+    for (name, _) in std::env::vars_os() {
+        if name.to_str().is_some_and(is_git_repository_env) {
+            cmd.env_remove(name);
+        }
+    }
+    cmd
+}
+
 /// Whether the variable redirects git: one of `GIT_REDIRECTING_ENV`, or `GIT_CONFIG_KEY_n` and `GIT_CONFIG_VALUE_n`.
 pub fn is_git_redirecting_env(name: &str) -> bool {
     GIT_REDIRECTING_ENV.contains(&name) || name.starts_with("GIT_CONFIG_KEY_") || name.starts_with("GIT_CONFIG_VALUE_")
@@ -45,6 +64,23 @@ pub fn clean_git_env<S: AsRef<str>>(env: &[S]) -> Vec<String> {
         .filter(|e| !is_git_redirecting_env(e.split_once('=').map_or(*e, |(n, _)| n)))
         .map(str::to_string)
         .collect()
+}
+
+/// Removes from the environment of `cmd` the variables of this process which redirect git.
+pub fn remove_git_redirecting_env(cmd: &mut Command) {
+    for (name, _) in std::env::vars_os() {
+        if name.to_str().is_some_and(is_git_redirecting_env) {
+            cmd.env_remove(name);
+        }
+    }
+}
+
+/// `git`, which finds its repository from the directory it runs in and not from the environment. Tests make their
+/// repositories with it: under a git hook, an inherited GIT_DIR would make them commit to the repository of the hook.
+pub fn git_command() -> Command {
+    let mut cmd = Command::new("git");
+    remove_git_redirecting_env(&mut cmd);
+    cmd
 }
 
 /// The command `git <args>` run in the directory `dir`, for reading a repository (`gitReadCommand`): it does not take
@@ -61,11 +97,7 @@ where
 {
     let mut cmd = Command::new(look_path("git")?);
     cmd.args(["--no-optional-locks", "-c", "core.quotepath=false", "-C"]).arg(dir).args(args);
-    for (name, _) in std::env::vars_os() {
-        if name.to_str().is_some_and(is_git_redirecting_env) {
-            cmd.env_remove(name);
-        }
-    }
+    remove_git_redirecting_env(&mut cmd);
     Ok(cmd)
 }
 
@@ -245,6 +277,70 @@ mod tests {
             "GIT_INDEX_FILE=i",
         ];
         assert_eq!(clean_git_env(&env), ["PATH=/bin", "GIT_CEILING_DIRECTORIES=/", "GIT_TERMINAL_PROMPT=0"]);
+    }
+
+    /// Under the variables of a git hook, `git_command` writes to the repository of its directory. The test runs itself
+    /// again in a child process which has them, since the tests of this process share its environment.
+    #[test]
+    fn git_command_ignores_hook_variables() {
+        const FIXTURE: &str = "ARBITRE_TEST_GIT_FIXTURE";
+        let run = |dir: &Path, args: &[&str]| {
+            let out = git_command()
+                .current_dir(dir)
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"])
+                .args(["-c", "core.hooksPath=no-hooks"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+            String::from_utf8(out.stdout).unwrap()
+        };
+        if let Some(fixture) = std::env::var_os(FIXTURE) {
+            let fixture = Path::new(&fixture);
+            run(fixture, &["init", "-q"]);
+            std::fs::write(fixture.join("fixture.txt"), "x").unwrap();
+            run(fixture, &["add", "."]);
+            run(fixture, &["commit", "-q", "-m", "fixture"]);
+            return;
+        }
+        if git_command().arg("--version").output().is_err() {
+            eprintln!("git is not installed");
+            return;
+        }
+        let d = std::env::temp_dir().join(format!("arbitre-git-hook-env-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (hooked, fixture) = (d.join("hooked"), d.join("fixture"));
+        std::fs::create_dir_all(&hooked).unwrap();
+        std::fs::create_dir_all(&fixture).unwrap();
+        run(&hooked, &["init", "-q"]);
+        run(&hooked, &["commit", "-q", "--allow-empty", "-m", "hooked"]);
+        let state = || {
+            let config = std::fs::read(hooked.join(".git/config")).unwrap();
+            (run(&hooked, &["log", "--format=%H"]), run(&hooked, &["ls-files", "--stage"]), config)
+        };
+        let before = state();
+        let out = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "git::tests::git_command_ignores_hook_variables"])
+            .env(FIXTURE, &fixture)
+            .env("GIT_DIR", hooked.join(".git"))
+            .env("GIT_WORK_TREE", &hooked)
+            .env("GIT_INDEX_FILE", hooked.join(".git/index"))
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
+        assert_eq!(state(), before);
+        assert_eq!(run(&fixture, &["log", "--format=%s"]), "fixture\n");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn workspace_command_keeps_the_configuration() {
+        for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_CONFIG"] {
+            assert!(is_git_repository_env(name), "{name}");
+        }
+        for name in ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_PARAMETERS", "PATH"] {
+            assert!(!is_git_repository_env(name), "{name}");
+        }
     }
 
     #[test]

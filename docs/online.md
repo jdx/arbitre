@@ -525,7 +525,7 @@ The action hands arbitre the job's `GITHUB_TOKEN`, which is new in every run, an
 
 **Use one scope only for tokens with access to the same repositories.** The scope is your statement that they see the same data, and arbitre does not check it. A token receives the answers another one fetched, including those about private repositories and the "not found" of a repository it may be able to see. Do not share a scope, or a cache directory, with a job that must not read those answers.
 
-The config file of a checked repository can name the variable or the file that holds a token (`token-env`, `token-file` and their `github-com-` forms). What that token fetches is stored under your scope. If you do not trust that file, name the sources yourself with `--online-token-env`, and `--online-github-com-token-env` when you use the github.com fallback. The action already does the first.
+The config file of a checked repository can name the variable or the file that holds a token (`token-env`, `token-file` and their `github-com-` forms). What that token fetches is stored under your scope. If you do not trust that file, name the sources yourself with `--online-token-env`, and `--online-github-com-token-env` when you use the github.com fallback, and make sure that those variables hold a token. When one is empty or invalid, arbitre goes on to the file that the config names. The action names the first variable, from its `token` input.
 
 The cache directory itself holds every answer as fetched, whatever its scope, and `actions/cache` restores all of it. GitHub lets a pull request, including one from a fork, restore the caches of its base branch. In a public repository, do not save a cache that holds answers about private repositories.
 

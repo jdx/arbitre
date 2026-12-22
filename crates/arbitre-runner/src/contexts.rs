@@ -27,6 +27,20 @@ pub struct RepoInfo {
     pub server: String,
 }
 
+impl RepoInfo {
+    /// The ref that git names for HEAD. `None` on a detached head without a tag, outside a repository and when git
+    /// fails: github.ref is then a stand-in (the default branch), which must not be trusted as the ref of the run.
+    pub fn checked_out_ref(&self) -> Option<String> {
+        if !self.branch.is_empty() {
+            Some(format!("refs/heads/{}", self.branch))
+        } else if !self.tag.is_empty() {
+            Some(format!("refs/tags/{}", self.tag))
+        } else {
+            None
+        }
+    }
+}
+
 /// `Inputs`: everything the contexts are built from, apart from the progress of the run.
 #[derive(Debug, Clone, Default)]
 pub struct Inputs {
@@ -55,15 +69,14 @@ pub struct Inputs {
 /// `githubContext`.
 pub fn github_context(input: &Inputs) -> Value {
     let ri = &input.repo;
-    let (mut r#ref, mut ref_name, mut ref_type);
-    (ref_name, ref_type) = (ri.branch.clone(), "branch");
-    if !ri.branch.is_empty() {
-        r#ref = format!("refs/heads/{}", ri.branch);
+    let mut r#ref = ri.checked_out_ref().unwrap_or_else(|| format!("refs/heads/{}", ri.default_branch));
+    let (mut ref_name, ref_type) = if !ri.branch.is_empty() {
+        (ri.branch.clone(), "branch")
     } else if !ri.tag.is_empty() {
-        (r#ref, ref_name, ref_type) = (format!("refs/tags/{}", ri.tag), ri.tag.clone(), "tag");
+        (ri.tag.clone(), "tag")
     } else {
-        (r#ref, ref_name) = (format!("refs/heads/{}", ri.default_branch), ri.default_branch.clone());
-    }
+        (ri.default_branch.clone(), "branch")
+    };
     let (mut head_ref, mut base_ref) = (String::new(), String::new());
     if input.event.starts_with("pull_request") {
         (head_ref, base_ref) = (ref_name.clone(), ri.default_branch.clone());

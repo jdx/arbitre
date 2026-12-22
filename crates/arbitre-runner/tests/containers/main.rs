@@ -117,7 +117,6 @@ fn run_in(dir: &Path, args: &[&str]) -> (i32, String, String) {
 /// `repoWith`.
 fn repo_with(t: &mut T, files: &[(&str, &str)]) -> PathBuf {
     let dir = t.temp_dir();
-    std::fs::create_dir(dir.join(".git")).unwrap();
     for (name, src) in files {
         write(&dir.join(".github/workflows").join(name), src, 0o644);
     }
@@ -130,7 +129,6 @@ fn home_repo(t: &mut T, workflow: &str) -> PathBuf {
     let base = TempDir::new_in(Path::new(&home), ".arbitre-test-");
     let dir = base.path().join("repo");
     std::fs::create_dir_all(dir.join(".github/workflows")).unwrap();
-    std::fs::create_dir(dir.join(".git")).unwrap();
     write(&dir.join(".github/workflows/w.yml"), workflow, 0o644);
     write(&dir.join("tracked.txt"), "original\n", 0o644);
     t.setenv("ARBITRE_CACHE_DIR", &base.path().join("state").to_string_lossy());

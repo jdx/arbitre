@@ -793,12 +793,18 @@ pub fn sanitize_name(s: &str) -> String {
 }
 
 /// `cacheScopes`: the scopes a restore reads: the current ref, then the default branch (GitHub's fallback), so that a
-/// throwaway branch cannot poison the cache of main.
-pub(crate) fn cache_scopes(cfg: &Config) -> Vec<String> {
-    let gh = crate::contexts::github_context(&cfg.input);
-    let r#ref = crate::value::get_str(&gh, "ref");
+/// throwaway branch cannot poison the cache of main. Saves go to the first. When git names no ref, that is a scope of
+/// the commit, not the ref that github.ref stands in with.
+pub(crate) fn cache_scopes(input: &Inputs) -> Vec<String> {
+    let repo = &input.repo;
+    let r#ref = if input.event.starts_with("pull_request") || repo.checked_out_ref().is_some() {
+        let gh = crate::contexts::github_context(input);
+        crate::value::get_str(&gh, "ref")
+    } else {
+        format!("unverified/{}", repo.sha.get(..10).unwrap_or(&repo.sha))
+    };
     let mut scopes = vec![r#ref.clone()];
-    let def = &cfg.input.repo.default_branch;
+    let def = &repo.default_branch;
     if !def.is_empty() && format!("refs/heads/{def}") != r#ref {
         scopes.push(format!("refs/heads/{def}"));
     }
@@ -817,7 +823,7 @@ fn start_cache(cfg: &Config, pr: &Arc<Printer>) -> Result<Option<(Service, Arc<S
     }
     st.read_only = cfg.cache == "read-only";
     let st = Arc::new(st);
-    let svc = Service::new(st.clone(), cache_scopes(cfg)).map_err(|e| e.to_string())?;
+    let svc = Service::new(st.clone(), cache_scopes(&cfg.input)).map_err(|e| e.to_string())?;
     if cfg.debug {
         let pr = pr.clone();
         svc.set_log(Some(Arc::new(move |s: &str| pr.note(0, &format!("debug: {s}")))));
@@ -833,6 +839,38 @@ pub(crate) fn duration_of(start: Instant) -> Duration {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// Only a ref that git named is a cache scope to save into: a detached head and a checkout git cannot read show the
+    /// default branch in github.ref, and saving there would let any commit feed the cache of main.
+    #[test]
+    fn cache_scopes_without_a_verified_ref_do_not_save_into_the_default_branch() {
+        let dir = crate::fetch::tests::TempDir::new();
+        std::fs::write(dir.0.join(".git"), "gitdir: nowhere\n").unwrap();
+        let broken = crate::contexts::read_repo_info(&dir.0.to_string_lossy());
+        let detached = crate::contexts::RepoInfo { sha: "1234567890abcdef".into(), ..broken.clone() };
+        for (repo, own) in [(broken, "unverified/0000000000"), (detached, "unverified/1234567890")] {
+            let input = Inputs { repo, event: "push".into(), ..Inputs::default() };
+            assert_eq!(cache_scopes(&input), [own, "refs/heads/main"]);
+            // the expressions keep the simulated ref
+            let gh = crate::contexts::github_context(&input);
+            assert_eq!(crate::value::get_str(&gh, "ref"), "refs/heads/main");
+        }
+
+        let repo = |branch: &str, tag: &str| crate::contexts::RepoInfo {
+            branch: branch.into(),
+            tag: tag.into(),
+            default_branch: "main".into(),
+            ..Default::default()
+        };
+        for (repo, event, want) in [
+            (repo("main", ""), "push", &["refs/heads/main"][..]),
+            (repo("feature", ""), "push", &["refs/heads/feature", "refs/heads/main"]),
+            (repo("", "v1"), "push", &["refs/tags/v1", "refs/heads/main"]),
+            (repo("", ""), "pull_request", &["refs/pull/1/merge", "refs/heads/main"]),
+        ] {
+            assert_eq!(cache_scopes(&Inputs { repo, event: event.into(), ..Inputs::default() }), want);
+        }
+    }
 
     /// The ID of a job whose `runJob` panics before it runs a cell.
     pub(crate) const PANIC_JOB: &str = "arbitre-test-panic-in-job";

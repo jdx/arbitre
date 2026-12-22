@@ -51,7 +51,7 @@ inputs:
   online-cache-scope:
     description: >-
       Key the cache of the online checks by this text instead of the token, so that a restored cache serves a new
-      token, for example "${{ github.repository }}". Use one scope only for tokens with access to the same repositories.
+      token, for example the name of the repository. Use one scope only for tokens with access to the same repositories.
     required: false
     default: ""
   token:

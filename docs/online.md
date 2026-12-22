@@ -525,6 +525,8 @@ The action hands arbitre the job's `GITHUB_TOKEN`, which is new in every run, an
 
 **Use one scope only for tokens with access to the same repositories.** The scope is your statement that they see the same data, and arbitre does not check it. A token receives the answers another one fetched, including those about private repositories and the "not found" of a repository it may be able to see. Do not share a scope, or a cache directory, with a job that must not read those answers.
 
+The cache directory itself holds every answer as fetched, whatever its scope, and `actions/cache` restores all of it. GitHub lets a pull request, including one from a fork, restore the caches of its base branch. In a public repository, do not save a cache that holds answers about private repositories.
+
 Set the time to live to match how often the cache is filled. GitHub's `ETag` depends on the credential, so asking again with a new token usually downloads the answer in full and costs a request, rather than getting a free `304`. Within the time to live no request is made, but a new advisory or an archived repository is noticed that much later.
 
 A run without a token reads and writes the answers fetched without one. Only `--online=cache`, which writes nothing, also reads the scope without a token. There is no config file key: a repository being checked cannot choose what is shared.

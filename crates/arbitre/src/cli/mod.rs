@@ -61,6 +61,11 @@ const ONLINE_ENV: &str = "ARBITRE_ONLINE";
 /// The default of --online-cache-scope.
 const ONLINE_CACHE_SCOPE_ENV: &str = "ARBITRE_ONLINE_CACHE_SCOPE";
 
+/// The cache scope of the flag, else of the environment. An empty flag turns a scope of the environment off.
+fn cache_scope(flag: Option<&str>, getenv: impl Fn(&str) -> Option<String>) -> String {
+    flag.map(str::to_string).or_else(|| getenv(ONLINE_CACHE_SCOPE_ENV)).unwrap_or_default()
+}
+
 /// The OS and the architecture, with the names of Go (`runtime.GOOS` and `runtime.GOARCH`).
 fn go_platform() -> (&'static str, &'static str) {
     let os = match std::env::consts::OS {
@@ -394,8 +399,7 @@ impl Command<'_> {
             ..Default::default()
         };
         online_opts.cache_ttl = c.online_cache_ttl.map(|d| d.0);
-        online_opts.cache_scope =
-            c.online_cache_scope.clone().unwrap_or_else(|| std::env::var(ONLINE_CACHE_SCOPE_ENV).unwrap_or_default());
+        online_opts.cache_scope = cache_scope(c.online_cache_scope.as_deref(), |name| std::env::var(name).ok());
         online_opts.github_com_fallback = c.online_github_com_fallback.map(|b| b.0);
         online_opts.max_rate_limit_wait = c.online_max_wait.map(|d| d.0);
         let allow = options::split_list(&c.online_allow);
@@ -804,5 +808,14 @@ mod tests {
         assert_eq!(parse_online_env(" 0 "), Ok((false, true, OnlineMode::Default)));
         assert_eq!(parse_online_env("cache"), Ok((true, false, OnlineMode::Cache)));
         assert!(parse_online_env(",").unwrap_err().contains("has no mode"));
+    }
+
+    #[test]
+    fn cache_scope_of_the_flag_and_the_environment() {
+        let env = |name: &str| (name == "ARBITRE_ONLINE_CACHE_SCOPE").then(|| "from-env".to_string());
+        assert_eq!(cache_scope(None, env), "from-env");
+        assert_eq!(cache_scope(Some("from-flag"), env), "from-flag");
+        assert_eq!(cache_scope(Some(""), env), "");
+        assert_eq!(cache_scope(None, |_| None), "");
     }
 }

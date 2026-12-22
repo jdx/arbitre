@@ -720,6 +720,12 @@ fn a_named_cache_scope_replaces_the_token() {
     cl("o/repo", "job4", true).repository(&ctx, "o", "private").expect("the answer of the scope is untouched");
     let e = cl("o/repo", "", true).repository(&ctx, "o", "missing").unwrap_err();
     assert!(e.is(Sentinel::NotCached), "nothing is cached for it: {e}");
+
+    // Only an anonymous "not found" is cached: a token must not take it
+    let e = cl("o/repo", "", false).repository(&ctx, "o", "unseen").unwrap_err();
+    assert!(e.is(Sentinel::NotFound), "{e}");
+    let e = cl("o/repo", "job5", true).repository(&ctx, "o", "unseen").unwrap_err();
+    assert!(e.is(Sentinel::NotCached), "an anonymous not found must not serve a token: {e}");
 }
 
 #[test]

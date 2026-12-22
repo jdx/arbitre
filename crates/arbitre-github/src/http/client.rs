@@ -542,6 +542,18 @@ impl HttpGitHubClient {
         self.limit_error(&rl)
     }
 
+    /// The name a branch scan is cached under. A token tells the servers of one host apart, a named scope does not:
+    /// with a scope the GraphQL endpoint is part of the name, as the URL is part of the name of a REST answer.
+    fn scan_name(&self, owner: &str, repo: &str, sha: &str, limit: usize) -> String {
+        let name = format!(
+            "graphql:branch-scan:{}/{}@{}:{limit}",
+            owner.to_lowercase(),
+            repo.to_lowercase(),
+            sha.to_lowercase()
+        );
+        if self.cache_scope.is_empty() { name } else { format!("{name} {}", self.graphql_url()) }
+    }
+
     /// `scope`: tells apart the cached answers of different API hosts and credentials. A scope which the user names
     /// replaces the token. A client without a token keeps to the anonymous answers, so that its "not found" is never
     /// served to a token; offline it writes nothing, so it may read those of the named scope.
@@ -1515,12 +1527,7 @@ impl GitHubClient for HttpGitHubClient {
         }
         let limit = limit.max(1);
         // The answer is cached like a GET under a name that cannot be a URL of the REST API
-        let name = format!(
-            "graphql:branch-scan:{}/{}@{}:{limit}",
-            owner.to_lowercase(),
-            repo.to_lowercase(),
-            sha.to_lowercase()
-        );
+        let name = self.scan_name(owner, repo, sha, limit);
         let key = cache_key(&self.scope(&token), &name);
         let mut stale: Option<(GitHubBranchScan, SystemTime)> = None;
         if let Some(e) = self.find_cached(&key, &name, &token)
@@ -1801,12 +1808,7 @@ impl HttpGitHubClient {
         }
         self.note_answer(AnswerSource::Network, None);
         if let Ok(b) = serde_json::to_vec(&CachedScan { found: scan.found, complete: scan.complete }) {
-            let name = format!(
-                "graphql:branch-scan:{}/{}@{}:{limit}",
-                owner.to_lowercase(),
-                repo.to_lowercase(),
-                sha.to_lowercase()
-            );
+            let name = self.scan_name(owner, repo, sha, limit);
             let key = cache_key(&self.scope(token), &name);
             let mut e = CacheEntry::new(name, self.now(), 200);
             e.body = b;

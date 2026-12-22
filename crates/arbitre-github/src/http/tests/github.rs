@@ -917,3 +917,22 @@ fn branch_scan_cache_is_the_one_of_v2() {
     assert_eq!(String::from_utf8(e.body).unwrap(), r#"{"Found":true,"Complete":false}"#);
     assert_eq!(c.base_string(), f.url);
 }
+
+#[test]
+fn scoped_branch_scan_is_tied_to_its_graphql_endpoint() {
+    let sha = "a".repeat(40);
+    let ctx = Ctx::new();
+    let f = FakeGitHub::new();
+    graphql_branches(&f, vec![vec!["BEHIND"]], Arc::new(AtomicUsize::new(0)));
+    let dir = f.tempdir();
+    let opts = || HttpGitHubOptions { cache_dir: dir.clone(), ttl: HOUR, cache_scope: "s".into(), ..o() };
+    let c = f.client(HttpGitHubOptions { token: "tok".into(), ..opts() });
+    c.commit_on_any_branch(&ctx, "o", "r", &sha, 100).unwrap();
+
+    let same = f.client(HttpGitHubOptions { offline: true, ..opts() });
+    assert!(same.commit_on_any_branch(&ctx, "o", "r", &sha, 100).unwrap().found);
+    let graphql_url = format!("{}/other", same.graphql_url());
+    let other = f.client(HttpGitHubOptions { offline: true, graphql_url, ..opts() });
+    let e = other.commit_on_any_branch(&ctx, "o", "r", &sha, 100).unwrap_err();
+    assert!(e.is(Sentinel::BranchScanUnavailable), "{e}");
+}

@@ -323,6 +323,17 @@ pub struct Common {
         display_order = 151
     )]
     pub online_cache_ttl: Option<GoDuration>,
+    /// Share cached GitHub answers between tokens which have the same scope, instead of keying them by the token (for
+    /// tokens which change with every CI job). Use one scope only for tokens with access to the same repositories. The
+    /// environment variable ARBITRE_ONLINE_CACHE_SCOPE sets the default
+    #[usage(
+        long,
+        value_name = "SCOPE",
+        allow_hyphen_values,
+        help_heading = "GitHub API (online checks)",
+        display_order = 152
+    )]
+    pub online_cache_scope: Option<String>,
     /// The longest to wait for a GitHub rate limit to reset (default 30s; 0 never waits)
     #[usage(
         long,

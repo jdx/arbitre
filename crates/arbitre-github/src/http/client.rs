@@ -76,6 +76,8 @@ pub(crate) struct HttpGitHubOptions {
     pub ttl: Duration,
     /// Answer from the cache only.
     pub offline: bool,
+    /// Keys the answers of a client with a token instead of the token. Empty keys them by the token.
+    pub cache_scope: String,
     /// How often a retryable failure is repeated. `None` is `defaultOnlineRetries`.
     pub retries: Option<i64>,
     /// The longest wait for a rate limit, in nanoseconds. `None` is `defaultOnlineMaxWait`.
@@ -210,6 +212,7 @@ pub struct HttpGitHubClient {
     debug: Option<Notify>,
     graphql: String,
     pub(crate) offline: bool,
+    cache_scope: String,
     retries: i64,
     max_wait: i128,
     token_source: String,
@@ -455,6 +458,7 @@ impl HttpGitHubClient {
             debug: o.debug.clone(),
             graphql: String::new(),
             offline: o.offline,
+            cache_scope: o.cache_scope.clone(),
             retries: o.retries.map_or(arbitre_config::online::DEFAULT_ONLINE_RETRIES, |r| r.max(0)),
             max_wait: o.max_wait.map_or(dur_nanos(DEFAULT_ONLINE_MAX_WAIT), |w| w.max(0) as i128),
             token_source: o.token_source.clone(),
@@ -538,13 +542,37 @@ impl HttpGitHubClient {
         self.limit_error(&rl)
     }
 
-    /// `scope`: tells apart the cached answers of different API hosts and credentials.
+    /// The name a branch scan is cached under. A token tells the servers of one host apart, a named scope does not:
+    /// with a scope the GraphQL endpoint is part of the name, as the URL is part of the name of a REST answer.
+    fn scan_name(&self, owner: &str, repo: &str, sha: &str, limit: usize) -> String {
+        let name = format!(
+            "graphql:branch-scan:{}/{}@{}:{limit}",
+            owner.to_lowercase(),
+            repo.to_lowercase(),
+            sha.to_lowercase()
+        );
+        if self.cache_scope.is_empty() {
+            return name;
+        }
+        // Hashed: the name is written to disk and to the debug output, and the URL may hold a secret
+        format!("{name} {}", cache_key("graphql", &self.graphql_url()))
+    }
+
+    /// `scope`: tells apart the cached answers of different API hosts and credentials. A scope which the user names
+    /// replaces the token. A client without a token keeps to the anonymous answers, so that its "not found" is never
+    /// served to a token; offline it writes nothing, so it may read those of the named scope.
     pub(crate) fn scope(&self, token: &str) -> String {
-        if token.is_empty() {
-            format!("{}|anonymous", self.base.host)
+        if !self.cache_scope.is_empty() && (!token.is_empty() || self.offline) {
+            format!("{}|scope:{}", self.base.host, self.cache_scope)
+        } else if token.is_empty() {
+            self.anonymous_scope()
         } else {
             format!("{}|token:{}", self.base.host, cache_key("token", token))
         }
+    }
+
+    fn anonymous_scope(&self) -> String {
+        format!("{}|anonymous", self.base.host)
     }
 
     #[cfg(test)]
@@ -569,9 +597,9 @@ impl HttpGitHubClient {
         (e, key)
     }
 
-    /// `findCached`: the slot of the client, then for a client with a token the 200 answers fetched without one
-    /// (public by definition; a "not found" does not serve a token, which may see more). An answer fetched with a
-    /// token serves only that token: whether its repository was public when GitHub gave it cannot be told from the
+    /// `findCached`: the slot of the client, then the answers fetched without a token: the 200 ones for a client with
+    /// a token (public by definition; a "not found" does not serve a token, which may see more), all of them for a
+    /// client without one. An answer fetched with a token serves only that token, or the scope which the user names: whether its repository was public when GitHub gave it cannot be told from the
     /// outside. v2 also serves a copy that a token made for everybody while its repository is known to be public; such
     /// a copy (an entry with `shared`) is never served, and the slot v2 keeps them in is not read.
     fn find_cached(&self, key: &str, name: &str, token: &str) -> Option<CacheEntry> {
@@ -580,9 +608,10 @@ impl HttpGitHubClient {
         {
             return Some(e);
         }
-        if !token.is_empty()
-            && let Some(e) = self.cache_get(&cache_key(&self.scope(""), name), name)
-            && e.status == 200
+        let anonymous = cache_key(&self.anonymous_scope(), name);
+        if anonymous != key
+            && let Some(e) = self.cache_get(&anonymous, name)
+            && (e.status == 200 || token.is_empty())
             && e.shared.is_none()
         {
             return Some(e);
@@ -790,7 +819,7 @@ impl HttpGitHubClient {
                 }
                 401 if !token.is_empty() && !retry_anon => {
                     self.drop_token();
-                    let anon_key = cache_key(&self.scope(""), u);
+                    let anon_key = cache_key(&self.anonymous_scope(), u);
                     return self.do_request(ctx, u, "", None, &anon_key, true, false);
                 }
                 403 | 429 if probe => {} // Whatever the reason, the caller keeps the first answer
@@ -800,7 +829,7 @@ impl HttpGitHubClient {
                         // A token which may not read this repository is refused even for public data: ask without it
                         // once. A definitive "not found" of the anonymous request is an answer as well.
                         if st == 403 && !token.is_empty() && !retry_anon {
-                            let anon_key = cache_key(&self.scope(""), u);
+                            let anon_key = cache_key(&self.anonymous_scope(), u);
                             if let Ok(ans) = self.do_request(ctx, u, "", None, &anon_key, true, true)
                                 && (ans.status == 200 || is_not_found_status(ans.status))
                             {
@@ -1502,12 +1531,7 @@ impl GitHubClient for HttpGitHubClient {
         }
         let limit = limit.max(1);
         // The answer is cached like a GET under a name that cannot be a URL of the REST API
-        let name = format!(
-            "graphql:branch-scan:{}/{}@{}:{limit}",
-            owner.to_lowercase(),
-            repo.to_lowercase(),
-            sha.to_lowercase()
-        );
+        let name = self.scan_name(owner, repo, sha, limit);
         let key = cache_key(&self.scope(&token), &name);
         let mut stale: Option<(GitHubBranchScan, SystemTime)> = None;
         if let Some(e) = self.find_cached(&key, &name, &token)
@@ -1788,12 +1812,7 @@ impl HttpGitHubClient {
         }
         self.note_answer(AnswerSource::Network, None);
         if let Ok(b) = serde_json::to_vec(&CachedScan { found: scan.found, complete: scan.complete }) {
-            let name = format!(
-                "graphql:branch-scan:{}/{}@{}:{limit}",
-                owner.to_lowercase(),
-                repo.to_lowercase(),
-                sha.to_lowercase()
-            );
+            let name = self.scan_name(owner, repo, sha, limit);
             let key = cache_key(&self.scope(token), &name);
             let mut e = CacheEntry::new(name, self.now(), 200);
             e.body = b;

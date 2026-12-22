@@ -688,6 +688,47 @@ fn cache_is_keyed_by_host_and_token() {
 }
 
 #[test]
+fn a_named_cache_scope_replaces_the_token() {
+    let f = FakeGitHub::new();
+    f.handle("/repos/o/private", |r| if r.header("Authorization").is_empty() { Resp::not_found() } else { ok_repo() });
+    let dir = f.tempdir();
+    let ctx = Ctx::new();
+    let cl = |scope: &str, token: &str, offline: bool| {
+        f.client(HttpGitHubOptions {
+            cache_dir: dir.clone(),
+            ttl: HOUR,
+            cache_scope: scope.into(),
+            token: token.into(),
+            offline,
+            ..o()
+        })
+    };
+    cl("o/repo", "job1", false).repository(&ctx, "o", "private").unwrap();
+    let before = f.total();
+    cl("o/repo", "job2", false).repository(&ctx, "o", "private").expect("the same scope shares the answer");
+    cl("o/repo", "", true).repository(&ctx, "o", "private").expect("offline reads the scope without a token");
+    assert_eq!(f.total(), before, "the answer should come from the cache");
+
+    let e = cl("o/other", "job3", true).repository(&ctx, "o", "private").unwrap_err();
+    assert!(e.is(Sentinel::NotCached), "another scope must not see the answer: {e}");
+    let e = cl("", "job1", true).repository(&ctx, "o", "private").unwrap_err();
+    assert!(e.is(Sentinel::NotCached), "a client without a scope must not see the answer: {e}");
+
+    // Without a token and online, the scope is not used: its "not found" must not reach a token
+    let e = cl("o/repo", "", false).repository(&ctx, "o", "private").unwrap_err();
+    assert!(e.is(Sentinel::NotFound), "an anonymous client must ask for itself: {e}");
+    cl("o/repo", "job4", true).repository(&ctx, "o", "private").expect("the answer of the scope is untouched");
+    let e = cl("o/repo", "", true).repository(&ctx, "o", "missing").unwrap_err();
+    assert!(e.is(Sentinel::NotCached), "nothing is cached for it: {e}");
+
+    // Only an anonymous "not found" is cached: a token must not take it
+    let e = cl("o/repo", "", false).repository(&ctx, "o", "unseen").unwrap_err();
+    assert!(e.is(Sentinel::NotFound), "{e}");
+    let e = cl("o/repo", "job5", true).repository(&ctx, "o", "unseen").unwrap_err();
+    assert!(e.is(Sentinel::NotCached), "an anonymous not found must not serve a token: {e}");
+}
+
+#[test]
 fn public_answer_of_anonymous_run_serves_a_client_with_a_token() {
     let f = FakeGitHub::new();
     f.json("/repos/o/pub", r#"{"default_branch":"main"}"#);

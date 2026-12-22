@@ -217,6 +217,10 @@ The token is the first of these: the variable named by `--online-token-env`, the
   * `--online-cache-ttl`=<DURATION>:
     How long an answer of the GitHub API is used from the disk cache without asking GitHub whether it changed (default `1h`). `0` checks every answer.
 
+  * `--online-cache-scope`=<SCOPE>:
+    Key cached GitHub answers by <SCOPE> instead of the token. Use one scope only for tokens with access to the same
+    repositories. ARBITRE_ONLINE_CACHE_SCOPE is the default.
+
   * `--suggest-timeouts`:
     Report how long the jobs of the workflows really took in the latest successful runs of each workflow, read from GitHub, with a `timeout-minutes` to consider for each job that has at least 3 samples. It implies `--online`, and `--online=cache` and `--online=strict` still apply. Nothing is written and no rule uses the numbers: a timeout is for you to choose. The report says how many runs and samples it read, what it could not match to a job of the file, and that the longest duration on record is not a bound on the next run. `--format` is `text` or `json`. The repository is `GITHUB_REPOSITORY`, else the `origin` remote on github.com. A lookup that fails makes the report incomplete and says so, and `--online=strict` turns that into exit status 3. The option cannot be combined with `--no-online`, `--fix`, `--diff`, `--baseline-write`, `--migrate-ignores`, `--export-facts`, `--changed-since` or stdin.
 

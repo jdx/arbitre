@@ -104,6 +104,9 @@ flagset common {
     flag --online-cache-ttl help="How long a cached GitHub answer is used without revalidation (default 1h; 0 always revalidates)" help_heading="GitHub API (online checks)" display_order=151 allow_hyphen_values=#true {
         arg <DURATION>
     }
+    flag --online-cache-scope help="Share cached GitHub answers between tokens which have the same scope, instead of keying them by the token (for tokens which change with every CI job). Use one scope only for tokens with access to the same repositories. The environment variable ARBITRE_ONLINE_CACHE_SCOPE sets the default" help_heading="GitHub API (online checks)" display_order=152 allow_hyphen_values=#true {
+        arg <SCOPE>
+    }
     flag --online-max-wait help="The longest to wait for a GitHub rate limit to reset (default 30s; 0 never waits)" help_heading="GitHub API (online checks)" display_order=156 allow_hyphen_values=#true {
         arg <DURATION>
     }

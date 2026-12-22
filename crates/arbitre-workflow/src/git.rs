@@ -32,6 +32,25 @@ const GIT_REDIRECTING_ENV: &[&str] = &[
     "GIT_CONFIG_COUNT",
 ];
 
+/// Whether the variable points git to another repository or index, or `git config` to another file. The other variables
+/// of `GIT_REDIRECTING_ENV` choose the configuration, which can be what lets git read the repository at all
+/// (`safe.directory`) or what it ignores (`core.excludesFile`).
+fn is_git_repository_env(name: &str) -> bool {
+    is_git_redirecting_env(name) && (name == "GIT_CONFIG" || !name.starts_with("GIT_CONFIG"))
+}
+
+/// `git`, which finds its repository from the directory it runs in and keeps the configuration of the environment: for
+/// the runner, which must see the workspace as the git of the user does.
+pub fn git_workspace_command() -> Command {
+    let mut cmd = Command::new("git");
+    for (name, _) in std::env::vars_os() {
+        if name.to_str().is_some_and(is_git_repository_env) {
+            cmd.env_remove(name);
+        }
+    }
+    cmd
+}
+
 /// Whether the variable redirects git: one of `GIT_REDIRECTING_ENV`, or `GIT_CONFIG_KEY_n` and `GIT_CONFIG_VALUE_n`.
 pub fn is_git_redirecting_env(name: &str) -> bool {
     GIT_REDIRECTING_ENV.contains(&name) || name.starts_with("GIT_CONFIG_KEY_") || name.starts_with("GIT_CONFIG_VALUE_")
@@ -312,6 +331,16 @@ mod tests {
         assert_eq!(state(), before);
         assert_eq!(run(&fixture, &["log", "--format=%s"]), "fixture\n");
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn workspace_command_keeps_the_configuration() {
+        for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_CONFIG"] {
+            assert!(is_git_repository_env(name), "{name}");
+        }
+        for name in ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_PARAMETERS", "PATH"] {
+            assert!(!is_git_repository_env(name), "{name}");
+        }
     }
 
     #[test]

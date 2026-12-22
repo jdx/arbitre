@@ -331,7 +331,7 @@ static RE_REMOTE: LazyLock<Regex> = LazyLock::new(|| {
 
 /// `git`: the trimmed output of a git command in the repository, or "" when it fails.
 pub(crate) fn git(root: &str, args: &[&str]) -> String {
-    let mut cmd = arbitre_workflow::git::git_command();
+    let mut cmd = arbitre_workflow::git::git_workspace_command();
     cmd.arg("-C").arg(root).args(args).env("GIT_OPTIONAL_LOCKS", "0");
     cmd.stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     match crate::proc::output_timeout(cmd, Duration::from_secs(10)) {

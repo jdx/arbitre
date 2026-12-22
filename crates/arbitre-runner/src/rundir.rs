@@ -361,7 +361,7 @@ pub fn copy_workspace(src: &str, dst: &str) -> Result<(), String> {
 /// longer name the file, which would then be missing from the copy.
 fn list_workspace_files(src: &Path) -> Result<Vec<OsString>, String> {
     if std::fs::symlink_metadata(src.join(".git")).is_ok() {
-        let out = arbitre_workflow::git::git_command()
+        let out = arbitre_workflow::git::git_workspace_command()
             .arg("-C")
             .arg(src)
             .args(["ls-files", "-z", "--cached", "--others", "--exclude-standard"])

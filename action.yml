@@ -48,6 +48,12 @@ inputs:
       "strict" are the modes of --online, and empty leaves it to the config file.
     required: false
     default: ""
+  online-cache-scope:
+    description: >-
+      Key the cache of the online checks by this text instead of the token, so that a restored cache serves a new
+      token, for example "${{ github.repository }}". Use one scope only for tokens with access to the same repositories.
+    required: false
+    default: ""
   token:
     description: |
       The GitHub API token for the online checks and to download arbitre. The action does not give it to
@@ -125,6 +131,8 @@ runs:
         ARBITRE_MIN_SEVERITY: ${{ inputs.min-severity }}
         ARBITRE_STRICT_EXIT: ${{ inputs.strict-exit }}
         ARBITRE_ONLINE: ${{ inputs.online }}
+        # An empty input keeps the variable of the job
+        ARBITRE_ONLINE_CACHE_SCOPE: ${{ inputs.online-cache-scope || env.ARBITRE_ONLINE_CACHE_SCOPE }}
         ARBITRE_TOKEN: ${{ inputs.token }}
         ARBITRE_ANNOTATIONS: ${{ inputs.annotations }}
         ARBITRE_ADVANCED_SECURITY: ${{ inputs.advanced-security }}

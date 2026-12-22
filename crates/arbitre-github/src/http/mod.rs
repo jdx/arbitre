@@ -171,6 +171,7 @@ fn new_default_github_client(
         cache_dir: cache::default_github_cache_dir(&*env.getenv),
         ttl: o.ttl,
         offline: o.options.mode.offline(),
+        cache_scope: o.options.cache_scope.clone(),
         retries: o.options.retries,
         max_wait: o.options.max_rate_limit_wait,
         concurrency: o.options.concurrency,

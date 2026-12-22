@@ -487,16 +487,16 @@ jq -e '.status == "complete"' report.json
 
 ## Cache and limits
 
-arbitre keeps the answers of GitHub on disk, so a second run and a parallel run ask GitHub for less. This section covers where the cache is, how long an answer lives, why keeping it between CI runs helps little, and the limits of rate and size.
+arbitre keeps the answers of GitHub on disk, so a second run and a parallel run ask GitHub for less. This section covers where the cache is, how long an answer lives, how to keep it between CI runs, and the limits of rate and size.
 
 ### The cache
 
 - **Location.** `$XDG_CACHE_HOME/arbitre` when `XDG_CACHE_HOME` is an absolute path, else `~/.cache/arbitre`, also on macOS and Windows. A relative `XDG_CACHE_HOME` is ignored. No option chooses another directory.
 - **Size.** At most 32 MiB. When the directory grows past that, the oldest files are removed down to three quarters of the limit. An answer larger than 4 MiB is used and not kept.
-- **Sharing.** Parallel processes (hk runs one arbitre per batch of files) share the directory safely. Answers are keyed by API host and token.
+- **Sharing.** Parallel processes (hk runs one arbitre per batch of files) share the directory safely. Answers are keyed by API host and token, or by the [cache scope](#share-the-cache-between-tokens) you name.
 - **Time to live.** An answer is used for an hour (`--online-cache-ttl`, `cache-ttl`). After that arbitre asks again with the ETag of the answer. When nothing changed, GitHub answers `304`, which costs no rate limit for a request with a token. `--online-cache-ttl=0` revalidates every answer.
 - **Immutable answers.** The `action.yml` of an action, or a reusable workflow, pinned to a full commit SHA never changes, so it is used from the cache whatever its age. One pinned to a tag or a branch follows the TTL.
-- **Tokens.** An answer fetched without a token is public, so it also serves a run with one (except a "not found", since a token may see more). An answer fetched with a token serves only that token, whether the repository is public or not: arbitre cannot tell whether a repository was public at the moment GitHub gave the answer, so it never shares one with another token or with a run without a token. The `GITHUB_TOKEN` of a CI job changes every run, so a restored cache serves such a job only what was fetched without a token. jactionlint v2 shared the answers of a token with every other token while the repository was known to be public; arbitre does not.
+- **Tokens.** An answer fetched without a token is public, so it also serves a run with one (except a "not found", since a token may see more). An answer fetched with a token serves only that token, whether the repository is public or not: arbitre cannot tell whether a repository was public at the moment GitHub gave the answer, so without a [cache scope](#share-the-cache-between-tokens) it never shares one with another token. A run without a token never reads it over the network. The `GITHUB_TOKEN` of a CI job changes every run, so a restored cache serves such a job only what was fetched without a token. jactionlint v2 shared the answers of a token with every other token while the repository was known to be public; arbitre does not.
 
 ### Use the cache offline
 
@@ -504,7 +504,30 @@ arbitre keeps the answers of GitHub on disk, so a second run and a parallel run 
 
 ### Cache the answers in CI
 
-Keeping the cache between CI runs gives a job little. The action hands arbitre the job's `GITHUB_TOKEN`, which is new in every run, and an answer fetched with a token serves only that token (see **Tokens** above), so the next run can use only the answers that were fetched without a token. Within one job, the cache still serves a second run of arbitre. jactionlint v2 shared the answers of a token while the repository was known to be public, which is why its documentation suggested restoring the cache with `actions/cache`; with arbitre that step can be dropped.
+The action hands arbitre the job's `GITHUB_TOKEN`, which is new in every run, and so are the tokens of a GitHub App. An answer fetched with a token serves only that token (see **Tokens** above), so by default the next run can use only the answers that were fetched without a token. Name a cache scope to keep them.
+
+### Share the cache between tokens
+
+`--online-cache-scope` (`ARBITRE_ONLINE_CACHE_SCOPE`, or the `online-cache-scope` input of the action) keys the answers by the text you give instead of by the token. Every token used with the same scope on the same API host gets the same answers.
+
+```yaml
+- uses: actions/cache@v4
+  with:
+    path: ~/.cache/arbitre
+    key: arbitre-online-${{ github.run_id }}
+    restore-keys: arbitre-online-
+- uses: jdx/arbitre@v3
+  with:
+    online: true
+    online-cache-scope: ${{ github.repository }}
+    args: --online-cache-ttl=24h
+```
+
+**Use one scope only for tokens with access to the same repositories.** The scope is your statement that they see the same data, and arbitre does not check it. A token receives the answers another one fetched, including those about private repositories and the "not found" of a repository it may be able to see. Do not share a scope, or a cache directory, with a job that must not read those answers.
+
+Set the time to live to match how often the cache is filled. GitHub's `ETag` depends on the credential, so asking again with a new token usually downloads the answer in full and costs a request, rather than getting a free `304`. Within the time to live no request is made, but a new advisory or an archived repository is noticed that much later.
+
+A run without a token reads and writes the answers fetched without one. Only `--online=cache`, which writes nothing, also reads the scope without a token. There is no config file key: a repository being checked cannot choose what is shared.
 
 ### Rate limits and retries
 

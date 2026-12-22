@@ -58,6 +58,9 @@ const INSTALLED_FROM: &str = match option_env!("ARBITRE_INSTALLED_FROM") {
 /// `onlineEnvName`.
 const ONLINE_ENV: &str = "ARBITRE_ONLINE";
 
+/// The default of --online-cache-scope.
+const ONLINE_CACHE_SCOPE_ENV: &str = "ARBITRE_ONLINE_CACHE_SCOPE";
+
 /// The OS and the architecture, with the names of Go (`runtime.GOOS` and `runtime.GOARCH`).
 fn go_platform() -> (&'static str, &'static str) {
     let os = match std::env::consts::OS {
@@ -391,6 +394,8 @@ impl Command<'_> {
             ..Default::default()
         };
         online_opts.cache_ttl = c.online_cache_ttl.map(|d| d.0);
+        online_opts.cache_scope =
+            c.online_cache_scope.clone().unwrap_or_else(|| std::env::var(ONLINE_CACHE_SCOPE_ENV).unwrap_or_default());
         online_opts.github_com_fallback = c.online_github_com_fallback.map(|b| b.0);
         online_opts.max_rate_limit_wait = c.online_max_wait.map(|d| d.0);
         let allow = options::split_list(&c.online_allow);

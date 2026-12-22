@@ -143,6 +143,7 @@ arbitre --online=cache
 - **`--online-allow <PATTERN>`** — Look up only repositories matching owner/repo PATTERN ("*" is a wildcard). Repeatable
 - **`--online-deny <PATTERN>`** — Never look up repositories matching owner/repo PATTERN. Repeatable
 - **`--online-cache-ttl <DURATION>`** — How long a cached GitHub answer is used without revalidation (default 1h; 0 always revalidates)
+- **`--online-cache-scope <SCOPE>`** — Share cached GitHub answers between tokens which have the same scope, instead of keying them by the token (for tokens which change with every CI job). Use one scope only for tokens with access to the same repositories. The environment variable ARBITRE_ONLINE_CACHE_SCOPE sets the default
 - **`--suggest-timeouts`** — Report how long the jobs of the workflows really took in their latest successful runs, with a timeout-minutes to consider for each. Implies --online, writes nothing and suggests no value without enough runs. --format text or json
 - **`--timeout-history-runs <N>`** — With --suggest-timeouts: how many of the latest successful runs of each workflow are read (1 to 100, default 20). Each run costs a request
 - **`--timeout-buffer <FACTOR>`** — With --suggest-timeouts: the longest duration on record is multiplied by FACTOR (at least 1, default 2) and rounded up to whole minutes
@@ -376,6 +377,7 @@ It is separate from --fix: it changes dependencies, not lint findings. Without F
 - **`--online-allow <PATTERN>`** — Look up only repositories matching owner/repo PATTERN ("*" is a wildcard). Repeatable
 - **`--online-deny <PATTERN>`** — Never look up repositories matching owner/repo PATTERN. Repeatable
 - **`--online-cache-ttl <DURATION>`** — How long a cached GitHub answer is used without revalidation (default 1h; 0 always revalidates)
+- **`--online-cache-scope <SCOPE>`** — Share cached GitHub answers between tokens which have the same scope, instead of keying them by the token (for tokens which change with every CI job). Use one scope only for tokens with access to the same repositories. The environment variable ARBITRE_ONLINE_CACHE_SCOPE sets the default
 - **`--online-max-wait <DURATION>`** — The longest to wait for a GitHub rate limit to reset (default 30s; 0 never waits)
 
 ### External tools

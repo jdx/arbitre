@@ -81,6 +81,9 @@ pub struct OnlineOptions {
     pub allow: Option<Vec<String>>,
     pub deny: Option<Vec<String>>,
     pub cache_ttl: Option<i64>,
+    /// What cached answers are keyed by instead of the token. Empty keys them by the token. Not a config key: a
+    /// repository must not choose which tokens share answers.
+    pub cache_scope: String,
     pub max_rate_limit_wait: Option<i64>,
     pub retries: Option<i64>,
     pub concurrency: i64,
@@ -192,7 +195,7 @@ impl OnlineOptions {
         macro_rules! take_str {
             ($($f:ident),*) => {$(if !over.$f.is_empty() { o.$f = over.$f.clone(); })*};
         }
-        take_str!(api_url, token_env, token_file, github_com_token_env, github_com_token_file);
+        take_str!(api_url, token_env, token_file, cache_scope, github_com_token_env, github_com_token_file);
         macro_rules! take_opt {
             ($($f:ident),*) => {$(if over.$f.is_some() { o.$f = over.$f.clone(); })*};
         }

@@ -25,6 +25,8 @@ Open an [issue](https://github.com/jdx/arbitre/issues/new) for a bug, a false po
 
 Bug reports, in Issues or Discussions, are only for problems you ran into while using arbitre. Say what you were trying to do, what you ran, the relevant workflow and config, and what happened. Reports found by reading the source or by having an agent search the code will be closed.
 
+Comment on someone else's report only if you hit it too and have something new. Otherwise, 👍 it.
+
 A report that can be acted on holds:
 
 - the smallest workflow file (or `dependabot.yml` or `action.yml`) that shows the problem, pasted as text

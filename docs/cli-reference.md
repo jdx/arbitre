@@ -179,6 +179,7 @@ Run the jobs of a workflow on this machine
 - **`-C --directory <DIR>`** — run as if started in this directory
 
   **Default:** ``
+- **`--ref <REV>`** — run the workflow and the files of this local commit, branch or tag instead of the working tree
 - **`--no-lint`** — do not refuse a workflow that arbitre reports errors for
 - **`--sandbox <MODE>`** — on: run every step in the OS sandbox; off: run without it
 

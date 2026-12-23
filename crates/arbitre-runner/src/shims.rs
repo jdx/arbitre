@@ -387,7 +387,7 @@ fn shim_upload_artifact(
     let overwrite = equal_fold(input(inputs, "overwrite"), "true");
     // With --in-place the steps can write the run directory, which lies in the checkout: the artifact is written
     // under the checkout one name at a time, without following a link.
-    let base = &e.cfg.root;
+    let base = &e.cfg.checkout;
     if let Err(note) = reserve_artifact(&e.shared.artifacts, base, &dest, name, overwrite) {
         return Some((StepResult::of("failure", note), Some(eff)));
     }
@@ -584,7 +584,7 @@ fn shim_download_artifact(
     let want = input(inputs, "name");
     // With --in-place the steps can write the run directory, which lies in the checkout: the artifacts are listed
     // and read from it one name at a time, without following a link.
-    let base = &e.cfg.root;
+    let base = &e.cfg.checkout;
     let ents = match artifact_entries(base, &root) {
         Ok(v) => v,
         Err(err) => return Some((StepResult::of("failure", err), Some(eff))),

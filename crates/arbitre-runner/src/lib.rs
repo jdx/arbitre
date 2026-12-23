@@ -29,6 +29,7 @@ pub mod plan;
 pub mod platform;
 pub mod printer;
 pub(crate) mod proc;
+mod revision;
 pub mod rundir;
 pub mod sandbox;
 pub mod shell;

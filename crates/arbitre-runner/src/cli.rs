@@ -361,7 +361,9 @@ pub fn run(mut o: Options, stdout: Out, stderr: Out, lint: LintFn) -> i32 {
             errf("arbitre run: --ref and --in-place contradict each other\n".into());
             return EXIT_USAGE;
         }
-        let rev = match crate::rundir::state_dir().and_then(|s| crate::revision::check_out(&root, name, &s)) {
+        // no step runs with --list, and without the sandbox a step can write everything anyway
+        let shared = if o.list || o.ro.sandbox == "off" { &[][..] } else { sandbox::shared_tmp() };
+        let rev = match crate::rundir::state_dir().and_then(|s| crate::revision::check_out(&root, name, &s, shared)) {
             Ok(r) => r,
             Err(e) => {
                 errf(format!("arbitre run: {e}\n"));

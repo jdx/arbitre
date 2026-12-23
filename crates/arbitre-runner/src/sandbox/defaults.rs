@@ -107,6 +107,11 @@ mod os {
     pub const SHARED_TMP: &[&str] = &[];
 }
 
+/// The temporary directories of the host that every step can write.
+pub fn shared_tmp() -> &'static [&'static str] {
+    os::SHARED_TMP
+}
+
 /// `toolRoots`: directories under the real home where version managers keep the tools they install. They hold
 /// distributions, not credentials, and the PATH of a step usually points into them.
 const TOOL_ROOTS: &[&str] = &[

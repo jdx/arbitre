@@ -1,6 +1,7 @@
 //! `arbitre run --ref`: a temporary repository with one commit of the checkout checked out, from which the run reads
 //! the workflow and copies the workspace.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Stdio;
 
@@ -32,8 +33,6 @@ fn run_git(dir: &str, args: &[&str]) -> Result<String, String> {
         .args(["-c", "core.hooksPath=/dev/null", "-c", "submodule.recurse=false"])
         .args(args)
         .env("GIT_NO_LAZY_FETCH", "1")
-        // Git LFS files stay pointers, as after actions/checkout without lfs: true
-        .env("GIT_LFS_SKIP_SMUDGE", "1")
         .stdin(Stdio::null());
     let out = cmd.output().map_err(|e| format!("cannot run git: {e}"))?;
     if !out.status.success() {
@@ -42,9 +41,38 @@ fn run_git(dir: &str, args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
+/// The `-c` options that switch off the filters of the git configuration of the user, in the repository at `dir`. A
+/// checkout runs them on the files of the commit, outside of any sandbox. Files are written as the commit stores them,
+/// so Git LFS files stay pointers, as after actions/checkout without lfs: true.
+fn without_filters(dir: &str) -> Vec<String> {
+    // git exits with 1 when the configuration has no filter
+    let keys = run_git(dir, &["config", "--name-only", "--get-regexp", r"^filter\."]).unwrap_or_default();
+    let names: BTreeSet<&str> =
+        keys.lines().filter_map(|k| Some(k.strip_prefix("filter.")?.rsplit_once('.')?.0)).collect();
+    names
+        .iter()
+        .flat_map(|n| ["clean=", "smudge=", "process=", "required=false"].map(|v| format!("filter.{n}.{v}")))
+        .flat_map(|setting| ["-c".to_string(), setting])
+        .collect()
+}
+
+/// `url` without the user and the password of an HTTP URL: a step can read the configuration of the clone.
+fn without_credentials(url: &str) -> String {
+    let Some((scheme, rest)) = url.split_once("://") else { return url.to_string() };
+    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+        return url.to_string();
+    }
+    let authority = &rest[..rest.find('/').unwrap_or(rest.len())];
+    match authority.rfind('@') {
+        Some(at) => format!("{scheme}://{}", &rest[at + 1..]),
+        None => url.to_string(),
+    }
+}
+
 /// Checks out the commit that `name` names in the repository that holds `root` in a new directory under `state`. `root`
-/// is the top of that repository, or a project below it.
-pub(crate) fn check_out(root: &str, name: &str, state: &str) -> Result<Revision, String> {
+/// is the top of that repository, or a project below it. `state` must not lie in one of the `shared` directories, which
+/// steps can write.
+pub(crate) fn check_out(root: &str, name: &str, state: &str, shared: &[&str]) -> Result<Revision, String> {
     let quoted = arbitre_core::gofmt::go_quote(name);
     let Some(top) = Path::new(root).ancestors().find(|d| std::fs::symlink_metadata(d.join(".git")).is_ok()) else {
         return Err(format!("--ref needs a git repository, and {root} is not in one"));
@@ -70,8 +98,17 @@ pub(crate) fn check_out(root: &str, name: &str, state: &str) -> Result<Revision,
         repo.tag = git(root, &["describe", "--tags", "--exact-match", &sha]);
     }
 
-    let parent = join2(state, "ref");
+    // git runs in other directories than this process, so a relative ARBITRE_CACHE_DIR would name another place there
+    let state = std::path::absolute(state).map_err(|e| format!("cannot resolve {state}: {e}"))?;
+    let parent = join2(&state.to_string_lossy(), "ref");
     crate::util::create_dir_all(Path::new(&parent)).map_err(|e| format!("cannot create {parent}: {e}"))?;
+    // a later job copies the clone: an earlier one must not be able to change it
+    let real = std::fs::canonicalize(&parent).map_err(|e| format!("cannot resolve {parent}: {e}"))?;
+    if let Some(dir) = shared.iter().find(|d| std::fs::canonicalize(d).is_ok_and(|d| real.starts_with(d))) {
+        return Err(format!(
+            "--ref cannot keep its checkout under {dir}, which sandboxed steps can write: set ARBITRE_CACHE_DIR to a directory elsewhere"
+        ));
+    }
     let dir = crate::fetch::mkdir_temp(Path::new(&parent), "commit-")?.to_string_lossy().into_owned();
     let rev = Revision { dir, top, repo };
     clone_at(&rev).map_err(|e| format!("--ref {quoted}: cannot check out commit {sha}: {e}"))?;
@@ -113,7 +150,7 @@ fn clone_at(rev: &Revision) -> Result<(), String> {
     if url.is_empty() {
         run_git(dir, &["remote", "remove", "origin"])?;
     } else {
-        run_git(dir, &["remote", "set-url", "origin", &url])?;
+        run_git(dir, &["remote", "set-url", "origin", &without_credentials(&url)])?;
         let head = git(root, &["symbolic-ref", "-q", "refs/remotes/origin/HEAD"]);
         if !head.is_empty() {
             run_git(dir, &["symbolic-ref", "refs/remotes/origin/HEAD", &head])?;
@@ -122,7 +159,10 @@ fn clone_at(rev: &Revision) -> Result<(), String> {
     if !rev.repo.branch.is_empty() {
         run_git(dir, &["symbolic-ref", "HEAD", &format!("refs/heads/{}", rev.repo.branch)])?;
     }
-    run_git(dir, &["reset", "--quiet", "--hard", sha])?;
+    let filters = without_filters(dir);
+    let mut reset: Vec<&str> = filters.iter().map(String::as_str).collect();
+    reset.extend(["reset", "--quiet", "--hard", sha]);
+    run_git(dir, &reset)?;
     // A clone of a `--shared` or `--reference` checkout borrows objects, which the sandbox of a step may not read. Take
     // them now that the refs and HEAD say which ones are needed; `clone --dissociate` only does so for `--reference`.
     let alternates = Path::new(dir).join(".git/objects/info/alternates");
@@ -131,4 +171,22 @@ fn clone_at(rev: &Revision) -> Result<(), String> {
         std::fs::remove_file(&alternates).map_err(|e| format!("cannot remove {}: {e}", alternates.display()))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::without_credentials;
+
+    #[test]
+    fn credentials_leave_http_urls_only() {
+        for (url, want) in [
+            ("https://u:p@host/o/r.git", "https://host/o/r.git"),
+            ("HTTP://token@host:8080/r", "HTTP://host:8080/r"),
+            ("https://host/o/a@b.git", "https://host/o/a@b.git"),
+            ("ssh://git@host/o/r.git", "ssh://git@host/o/r.git"),
+            ("git@host:o/r.git", "git@host:o/r.git"),
+        ] {
+            assert_eq!(without_credentials(url), want);
+        }
+    }
 }

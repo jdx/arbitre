@@ -9,7 +9,7 @@ use std::path::Path;
 
 use arbitre_runner::cli::{EXIT_ERROR, EXIT_USAGE};
 
-use common::run::{HomeRepo, home_repo};
+use common::run::{HomeRepo, home_repo, run_bin};
 
 const WORKFLOW: &str = "on: push
 jobs:
@@ -206,4 +206,56 @@ fn a_project_below_the_top_of_the_repository() {
     // the project is not in the commit before it
     let (code, _, err) = s.run_in(&["--ref", "HEAD~1"]);
     assert!(code == EXIT_USAGE && err.contains("is not a directory of the commit"), "code {code}\n{err}");
+}
+
+#[test]
+fn a_relative_state_directory_leaves_the_current_repository_alone() {
+    let Some((r, sha)) = repo() else { return };
+    let other = r.base.join("other");
+    git(&r.base, &["clone", "-q", &r.dir.to_string_lossy(), &other.to_string_lossy()]);
+    std::fs::write(r.dir.join("tracked.txt"), "dirty\n").unwrap();
+    let other = other.to_string_lossy();
+    let args = ["run", "-C", &other, "w", "--no-lint", "--sandbox=off", "--ref", &sha];
+    let (code, out, err) = run_bin(Some(&r.dir), &args, &[("ARBITRE_CACHE_DIR", "state")]);
+    assert_eq!(code, 0, "{out}\n{err}");
+    assert_eq!(git(&r.dir, &["symbolic-ref", "HEAD"]), "refs/heads/main");
+    assert_eq!(std::fs::read_to_string(r.dir.join("tracked.txt")).unwrap(), "dirty\n");
+}
+
+#[test]
+fn a_state_directory_that_steps_can_write_is_refused() {
+    let Some((mut r, _)) = repo() else { return };
+    let state = std::path::PathBuf::from(format!("/tmp/arbitre-ref-test-{}", std::process::id()));
+    r.state = state.clone();
+    let (code, _, err) = r.run_in(&["w", "--ref", "HEAD"]);
+    let _ = std::fs::remove_dir_all(&state);
+    assert!(code == EXIT_ERROR && err.contains("sandboxed steps can write"), "code {code}\n{err}");
+}
+
+#[test]
+fn filters_of_the_git_configuration_do_not_run() {
+    let Some((mut r, _)) = repo() else { return };
+    std::fs::write(r.dir.join(".gitattributes"), "tracked.txt filter=mark\n").unwrap();
+    commit(&r.dir, "committed-with-attributes");
+    let home = r.base.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(
+        home.join(".gitconfig"),
+        "[filter \"mark\"]\n\tsmudge = sed s/committed/filtered/\n\trequired = true\n",
+    )
+    .unwrap();
+    r.env.push(("HOME".into(), home.to_string_lossy().into_owned()));
+    r.env.push(("XDG_CONFIG_HOME".into(), home.to_string_lossy().into_owned()));
+    assert_lines(&run_ref(&r, "HEAD"), &["content=committed-with-attributes".into()]);
+}
+
+#[test]
+fn a_password_in_the_origin_url_is_left_out() {
+    let Some((r, _)) = repo() else { return };
+    git(&r.dir, &["remote", "add", "origin", "https://someone:hunter2@git.example.com/o/r.git"]);
+    r.set_workflow("on: push\njobs:\n  j:\n    runs-on: self-hosted\n    steps:\n      - run: cat .git/config\n");
+    commit(&r.dir, "config");
+    let out = run_ref(&r, "HEAD");
+    assert_lines(&out, &["url = https://git.example.com/o/r.git".into()]);
+    assert!(!out.contains("hunter2"), "{out}");
 }

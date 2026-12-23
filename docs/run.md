@@ -92,13 +92,15 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 done
 ```
 
-The commit is checked out in a temporary repository of its own, under `ref` in the state directory of arbitre, which is removed after the run. Your checkout, its index and its worktrees are not changed, hooks of your repository do not run, and nothing is fetched: a commit that is not in your repository is an error (exit status 3). The temporary repository has your branches, tags and remote-tracking refs, and the history that your checkout has. As in a new clone, submodules are not checked out and Git LFS files stay pointers.
+The commit is checked out in a temporary repository of its own, under `ref` in the state directory of arbitre, which is removed after the run. Your checkout, its index and its worktrees are not changed, hooks of your repository and filters of your git configuration do not run, and nothing is fetched: a commit that is not in your repository is an error (exit status 3). The temporary repository has your branches, tags and remote-tracking refs, and the history that your checkout has. As in a new clone, submodules are not checked out and Git LFS files stay pointers. A user name and password in an HTTP `origin` URL are left out. With the sandbox, the state directory cannot be under `/tmp` or another temporary directory that steps can write.
 
 `github.sha` is the commit. What `github.ref` is depends on how you name it:
 
 - a branch (or `HEAD` with a branch checked out): `refs/heads/<branch>`
 - a tag, or a commit that has one: `refs/tags/<tag>`
 - any other commit ID: as on a detached `HEAD`, `github.ref` shows the default branch, and the [cache](#the-cache) does not save into the cache of that branch
+
+The hook above passes a commit ID, so the run does not know which branch the commit is pushed to: an `if:` on `github.ref` sees what is described here, and a job that it skips does not make the run fail. Do not rely on such a condition for a check that the push depends on.
 
 Files that you name in other options, such as `--event-file` and `--secret-file`, are read from where you say, and artifacts are kept in your checkout. `--ref` cannot be used with `--in-place`.
 

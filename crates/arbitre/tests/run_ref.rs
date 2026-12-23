@@ -171,3 +171,39 @@ fn artifacts_stay_in_the_checkout() {
     assert_eq!(runs.len(), 1);
     assert_eq!(std::fs::read_to_string(runs[0].path().join("a/tracked.txt")).unwrap(), "upload\n");
 }
+
+#[test]
+fn objects_are_neither_linked_nor_borrowed() {
+    let Some((r, sha)) = repo() else { return };
+    // without the sandbox the step can look at the temporary repository itself
+    r.set_workflow(&format!(
+        "on: push\njobs:\n  j:\n    runs-on: self-hosted\n    steps:\n      - run: |\n          echo \"linked=[$(find '{}/ref' -type f -links +1)]\"\n          if test -f .git/objects/info/alternates; then echo borrows; fi\n          git log --format=%H\n",
+        r.state.display()
+    ));
+    let tip = commit(&r.dir, "look");
+    assert_lines(&run_ref(&r, "HEAD"), &["linked=[]".into()]);
+
+    let shared = r.base.join("shared");
+    git(&r.base, &["clone", "-q", "--shared", &r.dir.to_string_lossy(), &shared.to_string_lossy()]);
+    let s = HomeRepo { base: r.base.join("unused"), dir: shared, state: r.state.clone(), env: Vec::new() };
+    let out = run_ref(&s, &tip);
+    assert_lines(&out, &["linked=[]".into(), tip.clone(), sha]);
+    assert!(!out.contains("borrows"), "{out}");
+}
+
+#[test]
+fn a_project_below_the_top_of_the_repository() {
+    let Some((r, _)) = repo() else { return };
+    let sub = r.dir.join("sub");
+    std::fs::create_dir_all(sub.join(".github/workflows")).unwrap();
+    std::fs::write(sub.join(".github/workflows/w.yml"), WORKFLOW).unwrap();
+    std::fs::write(sub.join("tracked.txt"), "below\n").unwrap();
+    let tip = commit(&r.dir, "add-sub");
+    std::fs::write(sub.join("tracked.txt"), "dirty\n").unwrap();
+    let s = HomeRepo { base: r.base.join("unused"), dir: sub, state: r.state.clone(), env: Vec::new() };
+    assert_lines(&run_ref(&s, "HEAD"), &["content=below".into(), format!("sha={tip} ref=refs/heads/main")]);
+
+    // the project is not in the commit before it
+    let (code, _, err) = s.run_in(&["--ref", "HEAD~1"]);
+    assert!(code == EXIT_USAGE && err.contains("is not a directory of the commit"), "code {code}\n{err}");
+}

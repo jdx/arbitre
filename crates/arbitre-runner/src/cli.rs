@@ -368,15 +368,20 @@ pub fn run(mut o: Options, stdout: Out, stderr: Out, lint: LintFn) -> i32 {
                 return EXIT_ERROR;
             }
         };
-        // the paths of the command line that lie in the checkout name the files of the commit
-        let moved = |p: &str| match std::path::Path::new(p).strip_prefix(&root) {
+        // the paths of the command line that lie in the repository name the files of the commit
+        let moved = |p: &str| match std::path::Path::new(p).strip_prefix(&rev.top) {
             Ok(r) if r.as_os_str().is_empty() => rev.dir.clone(),
             Ok(r) => join2(&rev.dir, &r.to_string_lossy()),
             Err(_) => p.to_string(),
         };
         cwd = moved(&cwd);
         arg = arg.map(|a| if is_abs(&a) { moved(&a) } else { a });
-        root = rev.dir.clone();
+        root = moved(&root);
+        // a project below the top of the repository has to be a directory of the commit, not a link out of it
+        if !lies_in(&root, &rev.dir) {
+            errf(format!("arbitre run: {checkout} is not a directory of the commit of --ref\n"));
+            return EXIT_USAGE;
+        }
         revision = Some(rev);
     }
 
@@ -414,8 +419,8 @@ pub fn run(mut o: Options, stdout: Out, stderr: Out, lint: LintFn) -> i32 {
         paths
     };
 
-    if revision.is_some()
-        && let Some(p) = paths.iter().find(|p| !lies_in(p, &root))
+    if let Some(rev) = &revision
+        && let Some(p) = paths.iter().find(|p| !lies_in(p, &rev.dir))
     {
         errf(format!("arbitre run: {p} is not a file of the commit of --ref\n"));
         return EXIT_USAGE;

@@ -11,6 +11,8 @@ use crate::util::join2;
 pub(crate) struct Revision {
     /// The top of the temporary repository.
     pub dir: String,
+    /// The top of the repository of the user, which `dir` stands for.
+    pub top: String,
     /// What the github context says: the repository of the user at this commit.
     pub repo: RepoInfo,
 }
@@ -40,12 +42,14 @@ fn run_git(dir: &str, args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
-/// Checks out the commit that `name` names in the repository at `root` in a new directory under `state`.
+/// Checks out the commit that `name` names in the repository that holds `root` in a new directory under `state`. `root`
+/// is the top of that repository, or a project below it.
 pub(crate) fn check_out(root: &str, name: &str, state: &str) -> Result<Revision, String> {
     let quoted = arbitre_core::gofmt::go_quote(name);
-    if std::fs::symlink_metadata(Path::new(root).join(".git")).is_err() {
-        return Err(format!("--ref needs a git repository, and {root} is not one"));
-    }
+    let Some(top) = Path::new(root).ancestors().find(|d| std::fs::symlink_metadata(d.join(".git")).is_ok()) else {
+        return Err(format!("--ref needs a git repository, and {root} is not in one"));
+    };
+    let top = top.to_string_lossy().into_owned();
     let commit = format!("{name}^{{commit}}");
     let sha = run_git(root, &["rev-parse", "--verify", "--quiet", "--end-of-options", &commit]).map_err(|why| {
         let why = if why.is_empty() { why } else { format!(": {why}") };
@@ -69,16 +73,20 @@ pub(crate) fn check_out(root: &str, name: &str, state: &str) -> Result<Revision,
     let parent = join2(state, "ref");
     crate::util::create_dir_all(Path::new(&parent)).map_err(|e| format!("cannot create {parent}: {e}"))?;
     let dir = crate::fetch::mkdir_temp(Path::new(&parent), "commit-")?.to_string_lossy().into_owned();
-    let rev = Revision { dir, repo };
-    clone_at(root, &rev).map_err(|e| format!("--ref {quoted}: cannot check out commit {sha}: {e}"))?;
+    let rev = Revision { dir, top, repo };
+    clone_at(&rev).map_err(|e| format!("--ref {quoted}: cannot check out commit {sha}: {e}"))?;
     Ok(rev)
 }
 
-/// Makes `rev.dir` a repository of its own with the objects and the refs of the one at `root`, its HEAD at the commit.
+/// Makes `rev.dir` a repository of its own with the objects and the refs of the one at `rev.top`, its HEAD at the commit.
 /// It shares nothing that a step could write, and the worktrees of the user are not changed.
-fn clone_at(root: &str, rev: &Revision) -> Result<(), String> {
-    let (dir, sha) = (rev.dir.as_str(), rev.repo.sha.as_str());
-    run_git(root, &["clone", "--quiet", "--no-checkout", "--template=", "--origin", "origin", "--", root, dir])?;
+fn clone_at(rev: &Revision) -> Result<(), String> {
+    let (root, dir, sha) = (rev.top.as_str(), rev.dir.as_str(), rev.repo.sha.as_str());
+    // the object files are copied: a step that can write to the clone must not reach those of the user
+    run_git(
+        root,
+        &["clone", "--quiet", "--no-checkout", "--no-hardlinks", "--template=", "--origin", "origin", "--", root, dir],
+    )?;
     // HEAD leaves the branch of the clone first, so that the fetch can move that branch
     let commit = format!("{sha}^{{commit}}");
     if run_git(dir, &["cat-file", "-e", &commit]).is_err() {
@@ -115,5 +123,12 @@ fn clone_at(root: &str, rev: &Revision) -> Result<(), String> {
         run_git(dir, &["symbolic-ref", "HEAD", &format!("refs/heads/{}", rev.repo.branch)])?;
     }
     run_git(dir, &["reset", "--quiet", "--hard", sha])?;
+    // A clone of a `--shared` or `--reference` checkout borrows objects, which the sandbox of a step may not read. Take
+    // them now that the refs and HEAD say which ones are needed; `clone --dissociate` only does so for `--reference`.
+    let alternates = Path::new(dir).join(".git/objects/info/alternates");
+    if alternates.exists() {
+        run_git(dir, &["repack", "-a", "-d", "--quiet"])?;
+        std::fs::remove_file(&alternates).map_err(|e| format!("cannot remove {}: {e}", alternates.display()))?;
+    }
     Ok(())
 }

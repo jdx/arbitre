@@ -72,6 +72,20 @@ fn write_rust_to_stdout() {
     }
 }
 
+/// The only default test with an action which runs a container: the JSONL files have none.
+#[test]
+fn render_lists_docker_actions() {
+    let actions: Actions = [("o/a@v1", "docker"), ("o/b@v1", "node24"), ("o/c@v1", "composite"), ("o/d@v1", "Docker")]
+        .into_iter()
+        .map(|(spec, using)| {
+            (spec.to_string(), Meta { runs: Runs { using: using.into(), ..Default::default() }, ..Default::default() })
+        })
+        .collect();
+    let out = render(&actions);
+    let (_, list) = out.split_once("POPULAR_DOCKER_ACTION_SPECS: &[&str] = &[\n").unwrap();
+    assert_eq!(list, "    \"o/a@v1\",\n    \"o/d@v1\",\n];\n");
+}
+
 #[test]
 fn write_files() {
     let dir = std::env::temp_dir().join(format!("xtask-popular-{}", std::process::id()));

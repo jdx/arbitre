@@ -20,6 +20,8 @@ use crate::util::{in_dir, join2};
 
 // The paths that a Docker action sees, as on a hosted runner.
 const CTR_WORKSPACE: &str = "/github/workspace";
+/// Where the .git above the workspace is mounted to give its files back to the user.
+const CTR_GIT: &str = "/github/git";
 const CTR_HOME: &str = "/github/home";
 const CTR_TEMP: &str = "/github/runner_temp";
 const CTR_FILES: &str = "/github/file_commands";
@@ -131,10 +133,18 @@ impl JobRun {
         // paths of this machine become the paths of a hosted runner inside the container
         let files_dir = pr.files.dir.clone();
         let rd = self.rd.clone();
+        // of a project below the top of its repository, the whole copy is the workspace directory of the container, so
+        // that git finds the .git above the project
+        let above = self.repo_above();
+        let below = cfg.below.as_ref().filter(|_| above.is_some()).map(|(_, b)| b.as_str());
+        let workspace = match below {
+            Some(below) => format!("{CTR_WORKSPACE}/{below}"),
+            None => CTR_WORKSPACE.to_string(),
+        };
         let mounts: Vec<(String, String)> = [
             (&pr.files.event, CTR_EVENT),
             (&files_dir, CTR_FILES),
-            (&self.work, CTR_WORKSPACE),
+            (&self.work, workspace.as_str()),
             (&rd.home, CTR_HOME),
             (&rd.temp, CTR_TEMP),
             (&rd.tool_cache, CTR_TOOLS),
@@ -157,7 +167,7 @@ impl JobRun {
         // before the engine had created its container left one that the removal had not found.
         let name = format!("arbitre-{}-{}-action", std::process::id(), e.next_container_seq());
         let mut create: Vec<String> =
-            ["create", "--rm", "--init", "--label", "arbitre=1", "--workdir", CTR_WORKSPACE, "--name", &name]
+            ["create", "--rm", "--init", "--label", "arbitre=1", "--workdir", &workspace, "--name", &name]
                 .map(String::from)
                 .into();
         if let Some(c) = &self.ctr {
@@ -172,9 +182,14 @@ impl JobRun {
             create.extend(["--platform".to_string(), cfg.platform.clone()]);
         }
         create.extend(hardening());
+        if let Some((top, git)) = &above {
+            // the top is only read, as for a step on this machine
+            create.extend(["-v".to_string(), format!("{top}:{CTR_WORKSPACE}:ro")]);
+            create.extend(["-v".to_string(), format!("{git}:{CTR_WORKSPACE}/.git")]);
+        }
         create.extend([
             "-v".to_string(),
-            format!("{}:{CTR_WORKSPACE}", self.work),
+            format!("{}:{workspace}", self.work),
             "-v".to_string(),
             format!("{}:{CTR_HOME}", rd.home),
             "-v".to_string(),
@@ -236,11 +251,15 @@ impl JobRun {
                 format!("{}:{CTR_TEMP}", rd.temp),
                 "-v".to_string(),
                 format!("{files_dir}:{CTR_FILES}"),
-                image.clone(),
-                "-R".to_string(),
-                owner,
             ]);
+            if let Some((_, git)) = &above {
+                args.extend(["-v".to_string(), format!("{git}:{CTR_GIT}")]);
+            }
+            args.extend([image.clone(), "-R".to_string(), owner]);
             args.extend([CTR_WORKSPACE, CTR_HOME, CTR_TEMP, CTR_FILES].map(String::from));
+            if above.is_some() {
+                args.push(CTR_GIT.to_string());
+            }
             let _ = eng.output_v(&Context::background().with_timeout(chown_timeout()), &args);
             let _ =
                 eng.output(&Context::background().with_timeout(Duration::from_secs(60)), &["rm", "-f", "-v", &cname]);

@@ -294,3 +294,35 @@ fn a_state_directory_that_steps_can_reach_is_refused() {
     std::fs::remove_file(&link).unwrap();
     std::fs::remove_dir_all(&shm).unwrap();
 }
+
+/// The .git of a project below the top lies above its workspace: a step must not get to move the workspace, or the next
+/// one would be given whatever it put in its place.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_step_cannot_replace_the_workspace_of_a_project_below() {
+    let Some((r, _)) = repo() else { return };
+    let sub = r.dir.join("sub");
+    std::fs::create_dir_all(sub.join(".github/workflows")).unwrap();
+    let steps = "on: push
+jobs:
+  j:
+    runs-on: self-hosted
+    steps:
+      - run: |
+          if mv \"$GITHUB_WORKSPACE\" ../moved; then echo moved=yes; fi
+          if touch ../beside; then echo wrote=yes; fi
+          git add -A && echo \"head=$(git rev-parse HEAD)\"
+";
+    std::fs::write(sub.join(".github/workflows/w.yml"), steps).unwrap();
+    let tip = commit(&r.dir, "add-sub");
+    let s = HomeRepo { base: r.base.join("unused"), dir: sub, state: r.state.clone(), env: Vec::new() };
+    let (code, out, err) = s.run_in(&["w", "--no-lint", "--sandbox=on", "--ref", "HEAD"]);
+    // not every machine has the sandbox
+    if code != 0 && err.contains("sandbox") {
+        eprintln!("skipped: {err}");
+        return;
+    }
+    assert_eq!(code, 0, "{out}\n{err}");
+    assert_lines(&out, &[format!("head={tip}")]);
+    assert!(!out.lines().any(|l| matches!(l.trim(), "moved=yes" | "wrote=yes")), "{out}");
+}

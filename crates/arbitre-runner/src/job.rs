@@ -774,9 +774,9 @@ impl JobRun {
         pol.write.extend(files.writable());
         if let Some((top, git)) = self.repo_above() {
             // The .git of a project below the top of its repository lies above the workspace. The rest of the copy is
-            // only read: a step that could write to the top could put a link in the place of the workspace, and the
+            // only read and run: a step that could write to the top could put a link in the place of the workspace, and the
             // next step would be given what the link leads to.
-            pol.read.push(top);
+            pol.exec.push(top);
             pol.write.push(git);
         }
         pol.read.push(files.event.clone());

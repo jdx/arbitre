@@ -311,9 +311,14 @@ jobs:
       - run: |
           if mv \"$GITHUB_WORKSPACE\" ../moved; then echo moved=yes; fi
           if touch ../beside; then echo wrote=yes; fi
+          ../helper.sh
           git add -A && echo \"head=$(git rev-parse HEAD)\"
 ";
     std::fs::write(sub.join(".github/workflows/w.yml"), steps).unwrap();
+    // a committed program beside the project can still be run
+    let helper = r.dir.join("helper.sh");
+    std::fs::write(&helper, "#!/bin/sh\necho helper=ran\n").unwrap();
+    std::fs::set_permissions(&helper, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     let tip = commit(&r.dir, "add-sub");
     let s = HomeRepo { base: r.base.join("unused"), dir: sub, state: r.state.clone(), env: Vec::new() };
     let (code, out, err) = s.run_in(&["w", "--no-lint", "--sandbox=on", "--ref", "HEAD"]);
@@ -323,6 +328,6 @@ jobs:
         return;
     }
     assert_eq!(code, 0, "{out}\n{err}");
-    assert_lines(&out, &[format!("head={tip}")]);
+    assert_lines(&out, &["helper=ran".to_string(), format!("head={tip}")]);
     assert!(!out.lines().any(|l| matches!(l.trim(), "moved=yes" | "wrote=yes")), "{out}");
 }

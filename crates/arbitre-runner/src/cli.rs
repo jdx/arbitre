@@ -435,6 +435,8 @@ pub fn run(mut o: Options, stdout: Out, stderr: Out, lint: LintFn) -> i32 {
         let below = revision.as_ref().and_then(|rev| {
             let top = std::fs::canonicalize(&rev.dir).ok()?;
             let below = std::fs::canonicalize(&root).ok()?.strip_prefix(&top).ok()?.to_string_lossy().into_owned();
+            // `/` separates it here and in the paths of a container
+            let below = if cfg!(windows) { below.replace('\\', "/") } else { below };
             (!below.is_empty()).then(|| (rev.dir.clone(), below))
         });
         return execute(&mut o, &paths[0], &root, &checkout, below, repo, &stdout, &stderr, lint);

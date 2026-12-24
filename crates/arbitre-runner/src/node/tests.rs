@@ -8,7 +8,7 @@ use super::*;
 use crate::archive::{GzWriter, Header, TarWriter};
 use crate::fetch::tests::TempDir;
 #[cfg(unix)]
-use crate::fetch::tests::TestServer;
+use crate::fetch::tests::{TestServer, write_script};
 #[cfg(unix)]
 use crate::platform::host_platform;
 
@@ -55,13 +55,6 @@ fn majors() {
     assert_eq!(major_of("node0"), None);
     assert_eq!(major_of("composite"), None);
     assert_eq!(major_of("node20x"), None);
-}
-
-#[cfg(unix)]
-fn write_script(path: &Path, body: &str) {
-    use std::os::unix::fs::PermissionsExt;
-    fs::write(path, body).unwrap();
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 /// `TestNodeInstallChecksum`.

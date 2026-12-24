@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use super::*;
+#[cfg(unix)]
+use crate::fetch::tests::write_script;
 use crate::sandbox::{Net, POLICY_VERSION, Policy};
 
 #[test]
@@ -385,11 +387,9 @@ fn engine_detection() {
 #[cfg(unix)]
 #[test]
 fn node_on_host_path_stays_on_the_host() {
-    use std::os::unix::fs::PermissionsExt;
     let script = |p: &std::path::Path, body: &str| {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-        std::fs::write(p, body).unwrap();
-        std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_script(p, body);
     };
     let root = std::env::temp_dir().join(format!("arbitre-hostnode-{}", std::process::id()));
     let (path_dir, tools) = (root.join("path"), root.join("tools"));
@@ -415,13 +415,11 @@ fn node_on_host_path_stays_on_the_host() {
 #[cfg(unix)]
 #[test]
 fn stop_removes_after_a_hung_chown() {
-    use std::os::unix::fs::PermissionsExt;
     let root = std::env::temp_dir().join(format!("arbitre-stop-{}", crate::fetch::random_suffix()));
     std::fs::create_dir_all(&root).unwrap();
     let (bin, log) = (root.join("engine"), root.join("log"));
     let body = format!("#!/bin/sh\necho \"$*\" >> '{}'\nif [ \"$1\" = exec ]; then exec sleep 30; fi\n", log.display());
-    std::fs::write(&bin, body).unwrap();
-    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_script(&bin, &body);
     let svc = |id: &str| ServiceContainer {
         id: id.into(),
         name: format!("arbitre-1-1-svc-{id}"),

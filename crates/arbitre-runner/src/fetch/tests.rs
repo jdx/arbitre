@@ -25,6 +25,22 @@ impl Drop for TempDir {
     }
 }
 
+/// Writes an executable script that a test can run at once. A shell writes it, so this process never has it open for
+/// writing: a child that another test thread forks meanwhile would inherit that descriptor until it execs, and Linux
+/// refuses to run the script while anything holds one ("text file busy").
+#[cfg(unix)]
+pub(crate) fn write_script(path: &std::path::Path, body: &str) {
+    use std::io::Write;
+    let mut sh = std::process::Command::new("sh")
+        .args(["-c", r#"cat > "$0" && chmod 755 "$0""#])
+        .arg(path)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    sh.stdin.take().unwrap().write_all(body.as_bytes()).unwrap();
+    assert!(sh.wait().unwrap().success(), "cannot write {}", path.display());
+}
+
 /// A request that a [`TestServer`] saw.
 #[derive(Debug, Clone)]
 pub(crate) struct Seen {

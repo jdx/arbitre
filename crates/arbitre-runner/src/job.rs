@@ -312,8 +312,18 @@ impl JobRun {
         self.set_runner_context();
         if cfg.in_place {
             self.work = cfg.root.clone();
-        } else if let Err(err) = copy_workspace(&cfg.root, &self.rd.work) {
-            return self.fail_job(start, &format!("cannot copy the workspace: {err}"));
+        } else {
+            // git in a step has to find the repository of the commit, not the checkout that the run directory lies in
+            let (src, below) = match &cfg.below {
+                Some((top, below)) => (top, Some(below)),
+                None => (&cfg.root, None),
+            };
+            if let Err(err) = copy_workspace(src, &self.rd.work) {
+                return self.fail_job(start, &format!("cannot copy the workspace: {err}"));
+            }
+            if let Some(below) = below {
+                self.work = join2(&self.rd.work, below);
+            }
         }
         self.set_github_workspace();
 
@@ -762,10 +772,24 @@ impl JobRun {
         let mut pol = sandbox::default_policy(&opts);
         // The files a step talks to the runner through are writable one by one: it cannot replace them.
         pol.write.extend(files.writable());
+        if let Some((top, git)) = self.repo_above() {
+            // The .git of a project below the top of its repository lies above the workspace. The rest of the copy is
+            // only read and run: a step that could write to the top could put a link in the place of the workspace, and the
+            // next step would be given what the link leads to.
+            pol.exec.push(top);
+            pol.write.push(git);
+        }
         pol.read.push(files.event.clone());
         let probes = probe_files(&[&self.work, workdir, &self.rd.root], &pol.write);
         pol.read.extend(probes);
         pol
+    }
+
+    /// With `--ref` of a project below the top of its repository: the copy of that repository, which holds the
+    /// workspace, and its .git.
+    pub(crate) fn repo_above(&self) -> Option<(String, String)> {
+        let cfg = &self.e.cfg;
+        (cfg.below.is_some() && !cfg.in_place).then(|| (self.rd.work.clone(), join2(&self.rd.work, ".git")))
     }
 
     /// The directories a step can write to, for [`probe_files`].

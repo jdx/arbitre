@@ -9,7 +9,7 @@ use std::time::Duration;
 use arbitre_config::gopath;
 use arbitre_expr::eval::Value;
 
-use crate::contexts::{Inputs, base_env, load_event, read_repo_info};
+use crate::contexts::{Inputs, RepoInfo, base_env, load_event, read_repo_info};
 use crate::ctx::Context;
 use crate::engine::{Config, Engine};
 use crate::explain::{RUNNER_BEHAVIOR_VERSION, explain, explain_ref};
@@ -222,6 +222,9 @@ pub struct Options {
         value_hint = usage_rs::ValueHint::DirPath
     )]
     pub(crate) dir: String,
+    /// run the workflow and the files of this local commit, branch or tag instead of the working tree
+    #[usage(long = "ref", value_name = "REV", allow_hyphen_values)]
+    pub(crate) rev: Option<String>,
     /// do not refuse a workflow that arbitre reports errors for
     #[usage(long, bool_value)]
     pub(crate) no_lint: bool,
@@ -347,10 +350,46 @@ pub fn run(mut o: Options, stdout: Out, stderr: Out, lint: LintFn) -> i32 {
             return EXIT_ERROR;
         }
     };
-    let root = find_repo_root(&cwd);
+    let mut root = find_repo_root(&cwd);
+    let mut cwd = cwd;
+    let mut arg = rest.first().cloned();
+    let checkout = root.clone();
+    // the temporary repository of --ref, removed when the run returns
+    let mut revision = None;
+    if let Some(name) = &o.rev {
+        if o.ro.in_place {
+            errf("arbitre run: --ref and --in-place contradict each other\n".into());
+            return EXIT_USAGE;
+        }
+        // no step runs with --list or --dry-run, and without the sandbox a step can write everything anyway
+        let runs_nothing = o.list || o.ro.dry_run;
+        let shared = if runs_nothing || o.ro.sandbox == "off" { Vec::new() } else { sandbox::shared_tmp() };
+        let rev = match crate::rundir::state_dir().and_then(|s| crate::revision::check_out(&root, name, &s, &shared)) {
+            Ok(r) => r,
+            Err(e) => {
+                errf(format!("arbitre run: {e}\n"));
+                return EXIT_ERROR;
+            }
+        };
+        // the paths of the command line that lie in the repository name the files of the commit
+        let moved = |p: &str| match std::path::Path::new(p).strip_prefix(&rev.top) {
+            Ok(r) if r.as_os_str().is_empty() => rev.dir.clone(),
+            Ok(r) => join2(&rev.dir, &r.to_string_lossy()),
+            Err(_) => p.to_string(),
+        };
+        cwd = moved(&cwd);
+        arg = arg.map(|a| if is_abs(&a) { moved(&a) } else { a });
+        root = moved(&root);
+        // a project below the top of the repository has to be a directory of the commit, not a link out of it
+        if !lies_in(&root, &rev.dir) {
+            errf(format!("arbitre run: {checkout} is not a directory of the commit of --ref\n"));
+            return EXIT_USAGE;
+        }
+        revision = Some(rev);
+    }
 
-    let paths = if rest.len() == 1 {
-        match resolve_workflow(&cwd, &root, &rest[0]) {
+    let paths = if let Some(arg) = &arg {
+        match resolve_workflow(&cwd, &root, arg) {
             Ok(p) => vec![p],
             Err(e) => {
                 errf(format!("arbitre run: {e}\n"));
@@ -366,7 +405,11 @@ pub fn run(mut o: Options, stdout: Out, stderr: Out, lint: LintFn) -> i32 {
             }
         };
         if paths.is_empty() {
-            errf(format!("arbitre run: no workflows in {}\n", join(&[&root, ".github", "workflows"])));
+            let dir = match &o.rev {
+                Some(rev) => format!(".github/workflows at --ref {}", arbitre_core::gofmt::go_quote(rev)),
+                None => join(&[&root, ".github", "workflows"]),
+            };
+            errf(format!("arbitre run: no workflows in {dir}\n"));
             return EXIT_ERROR;
         }
         if !o.list && paths.len() > 1 {
@@ -379,11 +422,27 @@ pub fn run(mut o: Options, stdout: Out, stderr: Out, lint: LintFn) -> i32 {
         paths
     };
 
-    if !o.list {
-        return execute(&mut o, &paths[0], &root, &stdout, &stderr, lint);
+    if let Some(rev) = &revision
+        && let Some(p) = paths.iter().find(|p| !lies_in(p, &rev.dir))
+    {
+        errf(format!("arbitre run: {p} is not a file of the commit of --ref\n"));
+        return EXIT_USAGE;
     }
 
-    let input = match o.inputs_for(&root) {
+    let repo = revision.as_ref().map(|r| r.repo.clone());
+    if !o.list {
+        // where a project of --ref lies below the top of its repository: the workspace of a job holds the whole of it
+        let below = revision.as_ref().and_then(|rev| {
+            let top = std::fs::canonicalize(&rev.dir).ok()?;
+            let below = std::fs::canonicalize(&root).ok()?.strip_prefix(&top).ok()?.to_string_lossy().into_owned();
+            // `/` separates it here and in the paths of a container
+            let below = if cfg!(windows) { below.replace('\\', "/") } else { below };
+            (!below.is_empty()).then(|| (rev.dir.clone(), below))
+        });
+        return execute(&mut o, &paths[0], &root, &checkout, below, repo, &stdout, &stderr, lint);
+    }
+
+    let input = match o.inputs_for(&root, repo) {
         Ok(i) => i,
         Err(e) => {
             errf(format!("arbitre run: {e}\n"));
@@ -521,6 +580,11 @@ pub(crate) fn find_repo_root(d0: &str) -> String {
     }
 }
 
+/// Whether the file at `path` lies in `dir`, once the links of both are followed.
+fn lies_in(path: &str, dir: &str) -> bool {
+    matches!((std::fs::canonicalize(path), std::fs::canonicalize(dir)), (Ok(p), Ok(d)) if p.starts_with(&d))
+}
+
 /// `listWorkflows`.
 fn list_workflows(root: &str) -> Result<Vec<String>, String> {
     let d = join(&[root, ".github", "workflows"]);
@@ -565,9 +629,9 @@ fn resolve_workflow(cwd: &str, root: &str, arg: &str) -> Result<String, String> 
 
 impl Options {
     /// `inputsFor`: the inputs of the contexts from the options.
-    pub(crate) fn inputs_for(&self, root: &str) -> Result<Inputs, String> {
+    pub(crate) fn inputs_for(&self, root: &str, repo: Option<RepoInfo>) -> Result<Inputs, String> {
         let mut input = Inputs {
-            repo: read_repo_info(root),
+            repo: repo.unwrap_or_else(|| read_repo_info(root)),
             event: self.event.clone(),
             workspace: root.to_string(),
             ..Default::default()
@@ -816,7 +880,18 @@ impl Drop for SignalGuard {
 }
 
 /// `execute`: runs the selected jobs of one workflow.
-fn execute(o: &mut Options, path: &str, root: &str, stdout: &Out, stderr: &Out, lint: LintFn) -> i32 {
+#[allow(clippy::too_many_arguments)]
+fn execute(
+    o: &mut Options,
+    path: &str,
+    root: &str,
+    checkout: &str,
+    below: Option<(String, String)>,
+    repo: Option<RepoInfo>,
+    stdout: &Out,
+    stderr: &Out,
+    lint: LintFn,
+) -> i32 {
     let errf = |s: String| out_write(stderr, &s);
     let ro = &mut o.ro;
     if ro.container_on() && ro.no_containers {
@@ -910,7 +985,7 @@ fn execute(o: &mut Options, path: &str, root: &str, stdout: &Out, stderr: &Out, 
         }
     }
 
-    let mut input = match o.inputs_for(root) {
+    let mut input = match o.inputs_for(root, repo) {
         Ok(i) => i,
         Err(e) => {
             errf(format!("arbitre run: {e}\n"));
@@ -999,6 +1074,8 @@ fn execute(o: &mut Options, path: &str, root: &str, stdout: &Out, stderr: &Out, 
     let _signals = notify_context(&ctx);
     let cfg = Config {
         root: root.to_string(),
+        checkout: checkout.to_string(),
+        below,
         input,
         secrets,
         env_file,

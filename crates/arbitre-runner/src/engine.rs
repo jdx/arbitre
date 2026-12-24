@@ -38,6 +38,12 @@ pub struct Config {
     pub sandbox: bool,
     pub net: Net,
     pub in_place: bool,
+    /// The checkout of the user, which the run directory, the artifacts and the homes of the jobs belong to. It is
+    /// `root`, except with `--ref`, where `root` is a temporary repository.
+    pub checkout: String,
+    /// With `--ref` of a project below the top of its repository: the top of the temporary repository and the path of
+    /// the project in it.
+    pub below: Option<(String, String)>,
     pub pass_env: Vec<String>,
     pub allow_read: Vec<String>,
     pub allow_write: Vec<String>,
@@ -305,7 +311,7 @@ impl Engine {
             e.write_summary();
             return Ok(ok);
         }
-        let rd = RunDir::new(&self.cfg.root, self.cfg.in_place)?;
+        let rd = RunDir::new(&self.cfg.checkout, self.cfg.in_place)?;
         let mut svc: Option<Service> = None;
         let shared = Arc::get_mut(&mut self.shared).expect("the engine is not shared before it runs");
         shared.rd = Some(rd.clone());
@@ -636,8 +642,8 @@ impl Engine {
             return;
         }
         let id = crate::util::base(&self.rd().root);
-        let dst = join(&[&self.cfg.root, ".arbitre", "artifacts", &id]);
-        if let Err(e) = move_artifacts(&self.cfg.root, &id, &src, &dst) {
+        let dst = join(&[&self.cfg.checkout, ".arbitre", "artifacts", &id]);
+        if let Err(e) = move_artifacts(&self.cfg.checkout, &id, &src, &dst) {
             self.pr.note(
                 0,
                 &format!(
@@ -647,7 +653,7 @@ impl Engine {
             );
             return;
         }
-        self.pr.note(0, &format!("artifacts kept in {}", relpath(&self.cfg.root, &dst)));
+        self.pr.note(0, &format!("artifacts kept in {}", relpath(&self.cfg.checkout, &dst)));
     }
 
     /// `artifactsDir`: where uploaded artifacts live during the run.

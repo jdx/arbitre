@@ -204,6 +204,10 @@ impl JobRun {
                 .map(String::from)
                 .into();
         args.extend(hardening());
+        if let Some((top, git)) = self.repo_above() {
+            args.extend(vol(&top, true));
+            args.extend(vol(&git, false));
+        }
         args.extend(vol(&self.work, false));
         args.extend(vol(&self.rd.home, false));
         args.extend(vol(&self.rd.temp, false));

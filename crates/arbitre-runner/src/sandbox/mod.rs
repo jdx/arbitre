@@ -29,7 +29,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-pub use defaults::{Options, default_policy, path_dirs};
+pub use defaults::{Options, default_policy, path_dirs, shared_tmp};
 pub use env::{DEFAULT_PASS_ENV, is_dangerous_env, scrub_env};
 pub use plain::run_unrestricted;
 pub use policy::{Net, POLICY_VERSION, Policy, parse_policy};

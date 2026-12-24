@@ -292,6 +292,9 @@ cmd run help="Run the jobs of a workflow on this machine" {
     flag "-C --directory" help="run as if started in this directory" hide_default_value=#true default="" allow_hyphen_values=#true {
         arg <DIR>
     }
+    flag --ref help="run the workflow and the files of this local commit, branch or tag instead of the working tree" allow_hyphen_values=#true {
+        arg <REV>
+    }
     flag --no-lint help="do not refuse a workflow that arbitre reports errors for" bool_value=#true
     use run-options
     flag --version help="print the behavior version of the runner" display_order=1003 bool_value=#true

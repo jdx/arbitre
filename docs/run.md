@@ -57,6 +57,7 @@ Not modelled: `concurrency`, `permissions`, `environment` and OIDC; the output d
 | `--env-file FILE` | `NAME=VALUE` lines that become the default `env:` of the workflow. |
 | `--pass-env NAME` | Let a variable of your environment reach the steps. Without it they get only `PATH`, `LANG`, `LC_*`, `TERM`, `TZ`. |
 | `--sandbox on\|off` | `off` runs the steps without the sandbox, see [Isolation](#isolation). |
+| `--ref REV` | Run the workflow and the files of a commit instead of the working tree, see [Run a commit](#run-a-commit). |
 | `--in-place` | Work in your checkout instead of a copy. |
 | `--allow-read DIR`, `--allow-write DIR` | Let steps read and run, or write, under `DIR`. |
 | `--net open\|none\|proxy` | `open` (default), `none`, or `proxy` (see [Restricting the network](#restricting-the-network)). |
@@ -70,6 +71,38 @@ Not modelled: `concurrency`, `permissions`, `environment` and OIDC; the output d
 | `--trust-images`, `--unsafe-container-options` | Pull images that are not pinned by digest; pass `options:` as they are. |
 | `--parallel N`, `--dry-run` | Run cells at once; print the commands and run nothing. |
 | `--debug`, `--timings`, `--keep` | Show `::debug::` output, show the time of each step, keep `.arbitre/run/<id>`. |
+
+## Run a commit
+
+`arbitre run` uses your working tree, uncommitted and untracked files included. `--ref` takes both the workflow and the files it works on from a local commit instead, named by a commit ID, a branch or a tag:
+
+```sh
+arbitre run --ref HEAD ci
+```
+
+That suits a `pre-push` hook, where git names the commit of each ref that is pushed, whatever is checked out:
+
+```sh
+#!/bin/sh
+# .git/hooks/pre-push
+while read -r local_ref local_sha remote_ref remote_sha; do
+  # a commit ID of zeros: the ref is being deleted
+  case $local_sha in *[!0]*) ;; *) continue ;; esac
+  arbitre run --ref "$local_sha" ci </dev/null || exit 1
+done
+```
+
+The commit is checked out in a temporary repository of its own, under `ref` in the state directory of arbitre, which is removed after the run. Your checkout, its index and its worktrees are not changed, hooks of your repository and filters of your git configuration do not run, and nothing is fetched: a commit that is not in your repository is an error (exit status 3). The temporary repository has your branches, tags and remote-tracking refs, and the history that your checkout has. As in a new clone, submodules are not checked out and Git LFS files stay pointers. A user name and password in an HTTP `origin` URL are left out. For a project below the top of its repository, the workspace of a job is a copy of the whole repository, and `github.workspace` is the project's directory in it, so that `git` there sees the commit; with the sandbox or in a container, the rest of the copy cannot be changed. With the sandbox, the state directory cannot be under `/tmp`, `/dev/shm` or another temporary directory that steps can write.
+
+`github.sha` is the commit. What `github.ref` is depends on how you name it:
+
+- a branch (or `HEAD` with a branch checked out): `refs/heads/<branch>`
+- a tag, or a commit that has one: `refs/tags/<tag>`
+- any other commit ID: as on a detached `HEAD`, `github.ref` shows the default branch, and the [cache](#the-cache) does not save into the cache of that branch
+
+The hook above passes a commit ID, so the run does not know which branch the commit is pushed to: an `if:` on `github.ref` sees what is described here, and a job that it skips does not make the run fail. Do not rely on such a condition for a check that the push depends on.
+
+Files that you name in other options, such as `--event-file` and `--secret-file`, are read from where you say, and artifacts are kept in your checkout. `--ref` cannot be used with `--in-place`.
 
 ## See what would run
 

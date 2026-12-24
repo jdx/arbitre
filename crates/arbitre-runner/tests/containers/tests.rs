@@ -864,11 +864,16 @@ fn docker_action_times_out_in_docker(minutes: &str, started: bool) {
     if docker(&["image", "inspect", IMAGE]).is_none() && docker(&["pull", IMAGE]).is_none() {
         super::skip(format!("cannot pull {IMAGE}"));
     }
-    // the containers of arbitre that run this image: the ones from before are not the test's
+    // the containers of this process, by their name: another test run uses the same image, and its containers are not
+    // the test's, nor are the ones from before
+    let prefix = format!("arbitre-{}-", std::process::id());
     let ours = || {
-        let ancestor = format!("ancestor={IMAGE}");
-        let ps = docker(&["ps", "-a", "-q", "--no-trunc", "--filter", "label=arbitre=1", "--filter", &ancestor]);
-        String::from_utf8_lossy(&ps.unwrap().stdout).split_whitespace().map(String::from).collect::<Vec<_>>()
+        let ps = docker(&["ps", "-a", "--filter", "label=arbitre=1", "--format", "{{.Names}}"]).unwrap();
+        String::from_utf8_lossy(&ps.stdout)
+            .split_whitespace()
+            .filter(|n| n.starts_with(&prefix))
+            .map(String::from)
+            .collect::<Vec<_>>()
     };
     let before = ours();
     let mut t = T::default();
@@ -900,9 +905,9 @@ runs:
     assert!(timed_out && (!started || out.contains("started")), "output:\n{out}");
     // a container that the engine was still making when the step ended would show up a moment later
     std::thread::sleep(Duration::from_secs(2));
-    let left: Vec<String> = ours().into_iter().filter(|id| !before.contains(id)).collect();
-    for id in &left {
-        let _ = docker(&["rm", "-f", "-v", id]);
+    let left: Vec<String> = ours().into_iter().filter(|name| !before.contains(name)).collect();
+    for name in &left {
+        let _ = docker(&["rm", "-f", "-v", name]);
     }
     assert!(left.is_empty(), "a container of the action is left: {left:?}\n{out}");
 }

@@ -41,6 +41,9 @@ pub struct Config {
     /// The checkout of the user, which the run directory, the artifacts and the homes of the jobs belong to. It is
     /// `root`, except with `--ref`, where `root` is a temporary repository.
     pub checkout: String,
+    /// With `--ref` of a project below the top of its repository: the top of the temporary repository and the path of
+    /// the project in it.
+    pub below: Option<(String, String)>,
     pub pass_env: Vec<String>,
     pub allow_read: Vec<String>,
     pub allow_write: Vec<String>,

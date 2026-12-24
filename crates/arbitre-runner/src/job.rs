@@ -312,8 +312,18 @@ impl JobRun {
         self.set_runner_context();
         if cfg.in_place {
             self.work = cfg.root.clone();
-        } else if let Err(err) = copy_workspace(&cfg.root, &self.rd.work) {
-            return self.fail_job(start, &format!("cannot copy the workspace: {err}"));
+        } else {
+            // git in a step has to find the repository of the commit, not the checkout that the run directory lies in
+            let (src, below) = match &cfg.below {
+                Some((top, below)) => (top, Some(below)),
+                None => (&cfg.root, None),
+            };
+            if let Err(err) = copy_workspace(src, &self.rd.work) {
+                return self.fail_job(start, &format!("cannot copy the workspace: {err}"));
+            }
+            if let Some(below) = below {
+                self.work = join2(&self.rd.work, below);
+            }
         }
         self.set_github_workspace();
 
@@ -762,6 +772,10 @@ impl JobRun {
         let mut pol = sandbox::default_policy(&opts);
         // The files a step talks to the runner through are writable one by one: it cannot replace them.
         pol.write.extend(files.writable());
+        if cfg.below.is_some() && !cfg.in_place {
+            // the .git of the workspace of a project below the top of its repository lies above it
+            pol.write.push(self.rd.work.clone());
+        }
         pol.read.push(files.event.clone());
         let probes = probe_files(&[&self.work, workdir, &self.rd.root], &pol.write);
         pol.read.extend(probes);

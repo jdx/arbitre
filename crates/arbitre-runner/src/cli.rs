@@ -361,9 +361,10 @@ pub fn run(mut o: Options, stdout: Out, stderr: Out, lint: LintFn) -> i32 {
             errf("arbitre run: --ref and --in-place contradict each other\n".into());
             return EXIT_USAGE;
         }
-        // no step runs with --list, and without the sandbox a step can write everything anyway
-        let shared = if o.list || o.ro.sandbox == "off" { &[][..] } else { sandbox::shared_tmp() };
-        let rev = match crate::rundir::state_dir().and_then(|s| crate::revision::check_out(&root, name, &s, shared)) {
+        // no step runs with --list or --dry-run, and without the sandbox a step can write everything anyway
+        let runs_nothing = o.list || o.ro.dry_run;
+        let shared = if runs_nothing || o.ro.sandbox == "off" { Vec::new() } else { sandbox::shared_tmp() };
+        let rev = match crate::rundir::state_dir().and_then(|s| crate::revision::check_out(&root, name, &s, &shared)) {
             Ok(r) => r,
             Err(e) => {
                 errf(format!("arbitre run: {e}\n"));
@@ -430,7 +431,13 @@ pub fn run(mut o: Options, stdout: Out, stderr: Out, lint: LintFn) -> i32 {
 
     let repo = revision.as_ref().map(|r| r.repo.clone());
     if !o.list {
-        return execute(&mut o, &paths[0], &root, &checkout, repo, &stdout, &stderr, lint);
+        // where a project of --ref lies below the top of its repository: the workspace of a job holds the whole of it
+        let below = revision.as_ref().and_then(|rev| {
+            let top = std::fs::canonicalize(&rev.dir).ok()?;
+            let below = std::fs::canonicalize(&root).ok()?.strip_prefix(&top).ok()?.to_string_lossy().into_owned();
+            (!below.is_empty()).then(|| (rev.dir.clone(), below))
+        });
+        return execute(&mut o, &paths[0], &root, &checkout, below, repo, &stdout, &stderr, lint);
     }
 
     let input = match o.inputs_for(&root, repo) {
@@ -877,6 +884,7 @@ fn execute(
     path: &str,
     root: &str,
     checkout: &str,
+    below: Option<(String, String)>,
     repo: Option<RepoInfo>,
     stdout: &Out,
     stderr: &Out,
@@ -1065,6 +1073,7 @@ fn execute(
     let cfg = Config {
         root: root.to_string(),
         checkout: checkout.to_string(),
+        below,
         input,
         secrets,
         env_file,

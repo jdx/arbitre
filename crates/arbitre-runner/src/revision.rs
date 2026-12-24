@@ -24,6 +24,10 @@ impl Drop for Revision {
     }
 }
 
+/// Variables of git's environment that hold the values which switch a filter off.
+const EMPTY: &str = "ARBITRE_GIT_EMPTY";
+const FALSE: &str = "ARBITRE_GIT_FALSE";
+
 /// Runs git in `dir` and returns its standard output, or what it wrote to standard error. It never fetches the objects
 /// that a partial clone lacks, and it runs no hook.
 fn run_git(dir: &str, args: &[&str]) -> Result<String, String> {
@@ -33,6 +37,8 @@ fn run_git(dir: &str, args: &[&str]) -> Result<String, String> {
         .args(["-c", "core.hooksPath=/dev/null", "-c", "submodule.recurse=false"])
         .args(args)
         .env("GIT_NO_LAZY_FETCH", "1")
+        .env(EMPTY, "")
+        .env(FALSE, "false")
         .stdin(Stdio::null());
     let out = cmd.output().map_err(|e| format!("cannot run git: {e}"))?;
     if !out.status.success() {
@@ -41,7 +47,7 @@ fn run_git(dir: &str, args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
-/// The `-c` options that switch off the filters of the git configuration of the user, in the repository at `dir`. A
+/// The options that switch off the filters of the git configuration of the user, in the repository at `dir`. A
 /// checkout runs them on the files of the commit, outside of any sandbox. Files are written as the commit stores them,
 /// so Git LFS files stay pointers, as after actions/checkout without lfs: true.
 fn without_filters(dir: &str) -> Vec<String> {
@@ -51,8 +57,11 @@ fn without_filters(dir: &str) -> Vec<String> {
         keys.lines().filter_map(|k| Some(k.strip_prefix("filter.")?.rsplit_once('.')?.0)).collect();
     names
         .iter()
-        .flat_map(|n| ["clean=", "smudge=", "process=", "required=false"].map(|v| format!("filter.{n}.{v}")))
-        .flat_map(|setting| ["-c".to_string(), setting])
+        .flat_map(|n| {
+            // not -c, which would end the key at a "=" in the name of the filter
+            [("clean", EMPTY), ("smudge", EMPTY), ("process", EMPTY), ("required", FALSE)]
+                .map(|(key, var)| format!("--config-env=filter.{n}.{key}={var}"))
+        })
         .collect()
 }
 
@@ -78,18 +87,18 @@ pub(crate) fn check_out(root: &str, name: &str, state: &str, shared: &[&str]) ->
         return Err(format!("--ref needs a git repository, and {root} is not in one"));
     };
     let top = top.to_string_lossy().into_owned();
-    let commit = format!("{name}^{{commit}}");
-    let sha = run_git(root, &["rev-parse", "--verify", "--quiet", "--end-of-options", &commit]).map_err(|why| {
-        let why = if why.is_empty() { why } else { format!(": {why}") };
-        format!("--ref {quoted} is not a commit of this repository (nothing is fetched){why}")
-    })?;
-
     // the branch or the tag that the name stands for; a commit ID stands for neither
     let full = if name == "HEAD" || name == "@" {
         git(root, &["symbolic-ref", "-q", "HEAD"])
     } else {
         git(root, &["rev-parse", "--symbolic-full-name", "--verify", "--quiet", "--end-of-options", name])
     };
+    // the commit is read from that ref, so that a switch of branches meanwhile cannot pair it with another one
+    let commit = format!("{}^{{commit}}", if full.is_empty() { name } else { &full });
+    let sha = run_git(root, &["rev-parse", "--verify", "--quiet", "--end-of-options", &commit]).map_err(|why| {
+        let why = if why.is_empty() { why } else { format!(": {why}") };
+        format!("--ref {quoted} is not a commit of this repository (nothing is fetched){why}")
+    })?;
     let mut repo = read_repo_info(root);
     repo.sha = sha.clone();
     repo.branch = full.strip_prefix("refs/heads/").unwrap_or_default().to_string();
@@ -104,12 +113,18 @@ pub(crate) fn check_out(root: &str, name: &str, state: &str, shared: &[&str]) ->
     crate::util::create_dir_all(Path::new(&parent)).map_err(|e| format!("cannot create {parent}: {e}"))?;
     // a later job copies the clone: an earlier one must not be able to change it
     let real = std::fs::canonicalize(&parent).map_err(|e| format!("cannot resolve {parent}: {e}"))?;
-    if let Some(dir) = shared.iter().find(|d| std::fs::canonicalize(d).is_ok_and(|d| real.starts_with(d))) {
+    // neither the directory nor a link on the way to it may lie there
+    let in_shared =
+        |d: &&&str| Path::new(&parent).starts_with(d) || std::fs::canonicalize(d).is_ok_and(|d| real.starts_with(d));
+    if let Some(dir) = shared.iter().find(in_shared) {
         return Err(format!(
             "--ref cannot keep its checkout under {dir}, which sandboxed steps can write: set ARBITRE_CACHE_DIR to a directory elsewhere"
         ));
     }
-    let dir = crate::fetch::mkdir_temp(Path::new(&parent), "commit-")?.to_string_lossy().into_owned();
+    // the checkout is used by its real path, so that a link changed later does not lead elsewhere. Not on Windows,
+    // where that path has a form that git does not take.
+    let parent = if cfg!(unix) { real } else { parent.into() };
+    let dir = crate::fetch::mkdir_temp(&parent, "commit-")?.to_string_lossy().into_owned();
     let rev = Revision { dir, top, repo };
     clone_at(&rev).map_err(|e| format!("--ref {quoted}: cannot check out commit {sha}: {e}"))?;
     Ok(rev)

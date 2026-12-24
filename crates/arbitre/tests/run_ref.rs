@@ -201,7 +201,12 @@ fn a_project_below_the_top_of_the_repository() {
     let tip = commit(&r.dir, "add-sub");
     std::fs::write(sub.join("tracked.txt"), "dirty\n").unwrap();
     let s = HomeRepo { base: r.base.join("unused"), dir: sub, state: r.state.clone(), env: Vec::new() };
-    assert_lines(&run_ref(&s, "HEAD"), &["content=below".into(), format!("sha={tip} ref=refs/heads/main")]);
+    // git in a step finds the repository of the commit, not the checkout that has moved on
+    git(&r.dir, &["stash", "-q"]);
+    commit(&r.dir, "later");
+    let out = run_ref(&s, &tip);
+    assert_lines(&out, &["content=below".into(), format!("sha={tip}"), format!("head={tip} branch= status=[]")]);
+    git(&r.dir, &["reset", "-q", "--hard", &tip]);
 
     // the project is not in the commit before it
     let (code, _, err) = s.run_in(&["--ref", "HEAD~1"]);
@@ -247,6 +252,12 @@ fn filters_of_the_git_configuration_do_not_run() {
     r.env.push(("HOME".into(), home.to_string_lossy().into_owned()));
     r.env.push(("XDG_CONFIG_HOME".into(), home.to_string_lossy().into_owned()));
     assert_lines(&run_ref(&r, "HEAD"), &["content=committed-with-attributes".into()]);
+    // a "=" in the name of a filter does not keep it on
+    std::fs::write(r.dir.join(".gitattributes"), "tracked.txt filter=a=b\n").unwrap();
+    git(&r.dir, &["commit", "-qam", "equals"]);
+    let config = std::fs::read_to_string(home.join(".gitconfig")).unwrap().replace("\"mark\"", "\"a=b\"");
+    std::fs::write(home.join(".gitconfig"), config).unwrap();
+    assert_lines(&run_ref(&r, "HEAD"), &["content=committed-with-attributes".into()]);
 }
 
 #[test]
@@ -258,4 +269,28 @@ fn a_password_in_the_origin_url_is_left_out() {
     let out = run_ref(&r, "HEAD");
     assert_lines(&out, &["url = https://git.example.com/o/r.git".into()]);
     assert!(!out.contains("hunter2"), "{out}");
+}
+
+/// Needs no sandbox: the refusal comes before any step.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_state_directory_that_steps_can_reach_is_refused() {
+    let Some((r, _)) = repo() else { return };
+    let target = r.state.to_string_lossy().into_owned();
+    let pid = std::process::id();
+    // shared memory, and a link in a temporary directory that leads elsewhere
+    let shm = format!("/dev/shm/arbitre-run-ref-{pid}");
+    let link = format!("/tmp/arbitre-run-ref-link-{pid}");
+    std::fs::create_dir_all(&target).unwrap();
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    for state in [&shm, &link] {
+        let (code, _, err) = run_bin(Some(&r.dir), &["run", "w", "--ref", "HEAD"], &[("ARBITRE_CACHE_DIR", state)]);
+        assert!(code == EXIT_ERROR && err.contains("sandboxed steps can write"), "{state}: code {code}\n{err}");
+        // a dry run runs no step
+        let args = ["run", "w", "--no-lint", "--ref", "HEAD", "--dry-run"];
+        let (code, out, err) = run_bin(Some(&r.dir), &args, &[("ARBITRE_CACHE_DIR", state)]);
+        assert_eq!(code, 0, "{state}: {out}\n{err}");
+    }
+    std::fs::remove_file(&link).unwrap();
+    std::fs::remove_dir_all(&shm).unwrap();
 }

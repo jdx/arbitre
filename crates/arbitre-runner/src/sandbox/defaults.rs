@@ -107,9 +107,10 @@ mod os {
     pub const SHARED_TMP: &[&str] = &[];
 }
 
-/// The temporary directories of the host that every step can write.
-pub fn shared_tmp() -> &'static [&'static str] {
-    os::SHARED_TMP
+/// The temporary directories of the host that every step can write, shared memory among them.
+pub fn shared_tmp() -> Vec<&'static str> {
+    let devices = os::DEVICE_FILES.iter().filter(|d| std::path::Path::new(d).is_dir());
+    os::SHARED_TMP.iter().chain(devices).copied().collect()
 }
 
 /// `toolRoots`: directories under the real home where version managers keep the tools they install. They hold

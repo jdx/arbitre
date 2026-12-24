@@ -20,6 +20,7 @@ pub(super) const TESTS: &[super::Test] = &[
     ("no_engine_skips_only_container_jobs", no_engine_skips_only_container_jobs),
     ("container_needs_to_see_the_run_directory", container_needs_to_see_the_run_directory),
     ("docker_actions", docker_actions),
+    ("docker_step_with_args_and_entrypoint", docker_step_with_args_and_entrypoint),
     ("container_jobs_use_the_containers_platform", container_jobs_use_the_containers_platform),
     ("container_options_platform_wins", container_options_platform_wins),
     ("runner_context_of_a_host_job", runner_context_of_a_host_job),
@@ -806,6 +807,50 @@ fn timed_out_docker_action_stops_in_docker() {
 /// nothing, and the container the engine created after it stayed, in the state "Created", for ever.
 fn docker_action_timed_out_while_it_starts_is_removed_in_docker() {
     docker_action_times_out_in_docker("0.005", false);
+}
+
+/// `with.args` and `with.entrypoint` reach the container of a `uses: docker://` step and of a Docker action whose
+/// action.yml has none of its own; those of action.yml come first.
+fn docker_step_with_args_and_entrypoint() {
+    const IMAGE: &str = "alpine@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
+    let mut t = T::default();
+    let (bin, log) = fake_engine(&mut t);
+    let with = "        with:\n          entrypoint: /bin/from-step\n          args: step \"two words\" ${{ env.X }}\n";
+    let wf = format!(
+        "on: push\njobs:\n  j:\n    runs-on: self-hosted\n    env:\n      X: ${{{{ '${{{{ github.ref }}}}' }}}}\n    \
+         steps:\n      - uses: docker://{IMAGE}\n{with}      - uses: ./bare\n{with}      - uses: ./own\n{with}      - uses: ./cleared\n{with}      - uses: ./from-input\n{with}"
+    );
+    let bare = format!("name: bare\nruns:\n  using: docker\n  image: docker://{IMAGE}\n");
+    let own = format!("{bare}  entrypoint: /bin/from-action\n  args: [from-action]\n");
+    let cleared =
+        format!("{bare}  entrypoint: ${{{{ inputs.none }}}}\n  args: []\ninputs:\n  none:\n    description: nothing\n");
+    let from_input = format!(
+        "{bare}  entrypoint: ${{{{ inputs.cmd }}}}\n\
+         inputs:\n  cmd:\n    description: program\n    default: /bin/from-input\n"
+    );
+    let actions = [
+        ("bare/action.yml", &*bare),
+        ("own/action.yml", &*own),
+        ("cleared/action.yml", &*cleared),
+        ("from-input/action.yml", &*from_input),
+    ];
+    let dir = action_repo(&mut t, &wf, &actions);
+    let preview = must_run(&dir, 0, &["--dry-run", "--no-lint"]);
+    for want in ["with entrypoint=/bin/from-step", "with args=step \"two words\""] {
+        assert!(preview.contains(want), "the dry run lacks {want:?}\n{preview}");
+    }
+    // the linter does not know yet that every Docker action takes these two inputs
+    let out = must_run(&dir, 0, &["--container-engine", &bin, "--no-lint"]);
+    let l = read_log(&log.with_extension("argv"));
+    let creates: Vec<&str> = l.lines().collect();
+    let from_step = format!("[--entrypoint][/bin/from-step][{IMAGE}][step][two words][${{{{][github.ref][}}}}]");
+    let from_action = format!("[--entrypoint][/bin/from-action][{IMAGE}][from-action]");
+    let empty = format!("[--entrypoint][][{IMAGE}]");
+    let input = format!("[--entrypoint][/bin/from-input][{IMAGE}][step][two words][${{{{][github.ref][}}}}]");
+    assert_eq!(creates.len(), 5, "{out}\n{l}");
+    for (create, want) in creates.iter().zip([&from_step, &from_step, &from_action, &empty, &input]) {
+        assert!(create.ends_with(want.as_str()), "{create:?} does not end with {want:?}\n{out}");
+    }
 }
 
 /// The output and the exit status of a Docker action reach the step through `docker start -a`, and `--rm` removes

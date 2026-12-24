@@ -110,6 +110,13 @@ impl JobRun {
                     let v = self.interp(&ev, &input.value.value).unwrap_or_else(|err| format!("<{err}>"));
                     pr.note(ind, &format!("with {}={}", input.name.value, m(&v)));
                 }
+                // those of a `docker://` step are not among the inputs
+                for (k, v) in [("entrypoint", &ex.entrypoint), ("args", &ex.args)] {
+                    if let Some(v) = v {
+                        let v = self.interp(&ev, &v.value).unwrap_or_else(|err| format!("<{err}>"));
+                        pr.note(ind, &format!("with {k}={}", m(&v)));
+                    }
+                }
             }
             _ => pr.note(ind, "(not shown)"),
         }

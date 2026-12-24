@@ -104,7 +104,7 @@ impl JobRun {
         // inputs and the env of action.yml
         let mut aenv = input_env(inputs);
         let menv = meta.env.clone().unwrap_or_default();
-        let ienv = if !menv.is_empty() || !meta.args.is_empty() {
+        let ienv = if !menv.is_empty() || meta.args.is_some() || !meta.entrypoint.is_empty() {
             // Go copies the contexts and the status functions only
             let mut c = Env { contexts: ev.contexts.clone(), status: ev.status.clone(), hash_files: None };
             let inp: BTreeMap<String, Value> =
@@ -122,13 +122,28 @@ impl JobRun {
                 Err(err) => return failf(err.to_string()),
             }
         }
+        // As on GitHub, `runs.args` and `runs.entrypoint` of action.yml come first, and `with.args` and
+        // `with.entrypoint` of the step stand in where it has none, as on every `uses: docker://` step. The values of
+        // `with` have had their expressions replaced already, so they are not interpolated again.
         let mut args = Vec::new();
-        for a in &meta.args {
+        for a in meta.args.iter().flatten() {
             match ienv.interpolate(a) {
                 Ok(s) => args.push(s),
                 Err(err) => return failf(err.to_string()),
             }
         }
+        if meta.args.is_none() {
+            args = inputs.get("args").map(|a| split_args(a)).unwrap_or_default();
+        }
+        // an empty `with.entrypoint` is none, but a `runs.entrypoint` that evaluates to nothing clears the image's
+        let entrypoint = if meta.entrypoint.is_empty() {
+            inputs.get("entrypoint").filter(|ep| !ep.is_empty()).cloned()
+        } else {
+            match ienv.interpolate(&meta.entrypoint) {
+                Ok(ep) => Some(ep),
+                Err(err) => return failf(err.to_string()),
+            }
+        };
 
         // paths of this machine become the paths of a hosted runner inside the container
         let files_dir = pr.files.dir.clone();
@@ -202,11 +217,8 @@ impl JobRun {
             format!("{}:{CTR_TOOLS}", rd.tool_cache),
         ]);
         create.extend(ea);
-        if !meta.entrypoint.is_empty() {
-            match ienv.interpolate(&meta.entrypoint) {
-                Ok(ep) => create.extend(["--entrypoint".to_string(), ep]),
-                Err(err) => return failf(err.to_string()),
-            }
+        if let Some(entrypoint) = entrypoint {
+            create.extend(["--entrypoint".to_string(), entrypoint]);
         }
         create.push(image.clone());
         create.extend(args);
@@ -265,6 +277,46 @@ impl JobRun {
                 eng.output(&Context::background().with_timeout(Duration::from_secs(60)), &["rm", "-f", "-v", &cname]);
         }
         (res, Some(eff2), String::new())
+    }
+}
+
+/// The arguments in the string of `with.args`, split as the runner of GitHub splits them: it puts the string as it is
+/// on the command line of the engine, which .NET takes apart. Spaces and tabs separate (a line break does not),
+/// double quotes keep them in an argument, `""` between quotes is a quote, and backslashes are literal except before
+/// a quote, where each pair is one backslash and an odd one makes the quote literal. No shell is involved.
+fn split_args(s: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut chars = s.chars().peekable();
+    loop {
+        while chars.next_if(|c| matches!(c, ' ' | '\t')).is_some() {}
+        if chars.peek().is_none() {
+            return out;
+        }
+        let mut arg = String::new();
+        let mut quoted = false;
+        while let Some(c) = chars.next_if(|c| quoted || !matches!(c, ' ' | '\t')) {
+            match c {
+                '\\' => {
+                    let mut n = 1;
+                    while chars.next_if_eq(&'\\').is_some() {
+                        n += 1;
+                    }
+                    if chars.peek() == Some(&'"') {
+                        arg.extend(std::iter::repeat_n('\\', n / 2));
+                        if n % 2 == 1 {
+                            chars.next();
+                            arg.push('"');
+                        }
+                    } else {
+                        arg.extend(std::iter::repeat_n('\\', n));
+                    }
+                }
+                '"' if quoted && chars.next_if_eq(&'"').is_some() => arg.push('"'),
+                '"' => quoted = !quoted,
+                _ => arg.push(c),
+            }
+        }
+        out.push(arg);
     }
 }
 
@@ -415,6 +467,25 @@ fn stage_local_build(
 
 #[cfg(all(test, unix))]
 mod tests {
+    #[test]
+    fn with_args_split() {
+        for (s, want) in [
+            ("", vec![]),
+            (" \t ", vec![]),
+            ("rev-parse HEAD", vec!["rev-parse", "HEAD"]),
+            ("  a \t b  ", vec!["a", "b"]),
+            (r#"-c "echo two words""#, vec!["-c", "echo two words"]),
+            (r#"a"b c"d """#, vec!["ab cd", ""]),
+            (r#""say ""hi""""#, vec![r#"say "hi""#]),
+            (r#"\"x\" C:\dir \\"y z""#, vec![r#""x""#, r"C:\dir", r"\y z"]),
+            ("'a b' $HOME", vec!["'a", "b'", "$HOME"]),
+            ("a\nb c\n", vec!["a\nb", "c\n"]),
+            (r#""open ended"#, vec!["open ended"]),
+        ] {
+            assert_eq!(super::split_args(s), want, "{s:?}");
+        }
+    }
+
     /// A named pipe that a step put in the place of the Dockerfile of a local action fails the check, without
     /// blocking on it, and so does a missing file; a link that stays in the workspace is followed.
     #[test]

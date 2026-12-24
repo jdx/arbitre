@@ -825,10 +825,10 @@ fn docker_step_with_args_and_entrypoint() {
     let dir = action_repo(&mut t, &wf, &[("bare/action.yml", &bare), ("own/action.yml", &own)]);
     // the linter does not know yet that every Docker action takes these two inputs
     let out = must_run(&dir, 0, &["--container-engine", &bin, "--no-lint"]);
-    let l = read_log(&log);
-    let creates: Vec<&str> = l.lines().filter(|l| l.starts_with("create ")).collect();
-    let from_step = format!(" --entrypoint /bin/from-step {IMAGE} step two words ${{{{ github.ref }}}}");
-    let from_action = format!(" --entrypoint /bin/from-action {IMAGE} from-action");
+    let l = read_log(&log.with_extension("argv"));
+    let creates: Vec<&str> = l.lines().collect();
+    let from_step = format!("[--entrypoint][/bin/from-step][{IMAGE}][step][two words][${{{{][github.ref][}}}}]");
+    let from_action = format!("[--entrypoint][/bin/from-action][{IMAGE}][from-action]");
     assert_eq!(creates.len(), 3, "{out}\n{l}");
     for (create, want) in creates.iter().zip([&from_step, &from_step, &from_action]) {
         assert!(create.ends_with(want.as_str()), "{create:?} does not end with {want:?}\n{out}");

@@ -163,6 +163,8 @@ const FAKE_DOCKER: &str = r#"#!/bin/sh
 log="$FAKE_DOCKER_LOG"
 host_path=$PATH
 echo "$*" >> "$log"
+# the line above does not show where an argument ends
+if [ "$1" = create ]; then { printf '[%s]' "$@"; echo; } >> "$log.argv"; fi
 # what the dynamic loader of this machine would load into the client
 if [ -n "${LD_PRELOAD+x}" ]; then printf 'CLIENT LD_PRELOAD=%s\n' "$LD_PRELOAD" >> "$log"; fi
 cmd=$1; shift

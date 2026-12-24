@@ -7,7 +7,9 @@
 #[path = "popular_actions_tests.rs"]
 mod tests;
 
-use crate::popular_actions_data::{OUTDATED_POPULAR_ACTION_SPECS, POPULAR_ACTION_RUNTIMES, POPULAR_ACTIONS};
+use crate::popular_actions_data::{
+    OUTDATED_POPULAR_ACTION_SPECS, POPULAR_ACTION_RUNTIMES, POPULAR_ACTIONS, POPULAR_DOCKER_ACTION_SPECS,
+};
 
 /// The metadata of a popular action: the part of `ActionMetadata` that popular_actions.go sets. An action.yml read at
 /// run time has more (`runs`, the place of the file); a popular action has none of it.
@@ -90,6 +92,11 @@ pub fn popular_action_runtime(spec: &str) -> Option<&'static str> {
 /// The runtimes of the popular JavaScript actions by spec, sorted by spec.
 pub fn popular_action_runtimes() -> &'static [(&'static str, &'static str)] {
     POPULAR_ACTION_RUNTIMES
+}
+
+/// Whether the popular action of the spec runs a container (`runs.using: docker`). `false` for an outdated action.
+pub fn is_popular_docker_action(spec: &str) -> bool {
+    POPULAR_DOCKER_ACTION_SPECS.binary_search(&spec).is_ok()
 }
 
 /// Whether the data set has the action: its inputs or an outdated runtime (`knownPopularAction` in

@@ -206,8 +206,8 @@ fn is_node_runtime(runs: &str) -> bool {
 /// The metadata of the actions by spec.
 pub type Actions = BTreeMap<String, Meta>;
 
-/// The Rust table (`popular_actions_data.rs`): the actions which are not outdated, the outdated ones, and the
-/// runtimes of the ones that run JavaScript, each sorted by spec.
+/// The Rust table (`popular_actions_data.rs`): the actions which are not outdated, the outdated ones, the
+/// runtimes of the ones that run JavaScript and the ones that run a container, each sorted by spec.
 pub fn render(actions: &Actions) -> String {
     let q = util::rust_quote;
     let mut b = util::header(
@@ -218,6 +218,7 @@ pub fn render(actions: &Actions) -> String {
     b.push_str("/// `PopularActions`, sorted by spec.\npub(crate) static POPULAR_ACTIONS: &[(&str, A)] = &[\n");
     let mut outdated = vec![];
     let mut runtimes = vec![];
+    let mut docker = vec![];
     for (spec, m) in actions {
         if is_outdated(spec, &m.runs.using) {
             outdated.push(spec);
@@ -225,6 +226,9 @@ pub fn render(actions: &Actions) -> String {
         }
         if is_node_runtime(&m.runs.using) {
             runtimes.push((spec, m.runs.using.to_lowercase()));
+        }
+        if m.runs.using.eq_ignore_ascii_case("docker") {
+            docker.push(spec);
         }
         b.push_str(&format!("    ({}, A {{\n        name: {},\n", q(spec), q(&m.name)));
         match m.inputs.as_ref().filter(|i| !i.is_empty() && !m.skip_inputs) {
@@ -268,6 +272,12 @@ pub fn render(actions: &Actions) -> String {
     b.push_str("];\n\n/// `PopularActionRuntimes`, sorted by spec.\npub(crate) static POPULAR_ACTION_RUNTIMES: &[(&str, &str)] = &[\n");
     for (s, r) in runtimes {
         b.push_str(&format!("    ({}, {}),\n", q(s), q(&r)));
+    }
+    b.push_str(
+        "];\n\n/// `PopularDockerActionSpecs`, sorted.\npub(crate) static POPULAR_DOCKER_ACTION_SPECS: &[&str] = &[\n",
+    );
+    for s in docker {
+        b.push_str(&format!("    {},\n", q(s)));
     }
     b.push_str("];\n");
     b

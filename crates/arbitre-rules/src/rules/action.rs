@@ -7,7 +7,7 @@ use std::sync::{Arc, LazyLock};
 use arbitre_config::gopath;
 use arbitre_core::Error;
 use arbitre_core::gofmt::{go_quote, go_to_lower, sorted_quotes};
-use arbitre_data::popular_actions::popular_action;
+use arbitre_data::popular_actions::{is_popular_docker_action, popular_action};
 use arbitre_github::OnlineSession;
 use arbitre_workflow::ast::{Exec, ExecAction, Pos, Step, Workflow};
 use arbitre_workflow::comments::CommentIndex;
@@ -344,6 +344,10 @@ fn local_inputs(meta: &ActionMetadata) -> Vec<InputSpec<'_>> {
         .collect()
 }
 
+fn is_docker(meta: &ActionMetadata) -> bool {
+    meta.runs.using.eq_ignore_ascii_case("docker")
+}
+
 /// `RuleAction`: checks the actions which steps run.
 pub struct RuleAction {
     base: RuleBase,
@@ -435,7 +439,7 @@ impl RuleAction {
                 deprecation_message: i.deprecation_message,
             })
             .collect();
-        self.check_action(&inputs, exec, pos, &ps.describe(spec));
+        self.check_action(&inputs, is_popular_docker_action(&ps.key), exec, pos, &ps.describe(spec));
     }
 
     /// `checkRemoteAction`: checks the inputs of an action which is not in the data set against its action.yml at the
@@ -464,6 +468,7 @@ impl RuleAction {
         let inputs = local_inputs(&meta);
         self.check_action(
             &inputs,
+            is_docker(&meta),
             exec,
             pos,
             &format!("{} (action.yml read from GitHub with --online)", go_quote(&r.raw)),
@@ -819,7 +824,8 @@ impl RuleAction {
         self.report_once(|r| r.check_local_action_metadata(&meta, pos));
 
         let inputs = local_inputs(&meta);
-        self.check_action(&inputs, exec, pos, &format!("{} defined at {}", go_quote(&meta.name), go_quote(spec)));
+        let describe = format!("{} defined at {}", go_quote(&meta.name), go_quote(spec));
+        self.check_action(&inputs, is_docker(&meta), exec, pos, &describe);
     }
 
     /// `checkSelfRepositoryActionExists`: a `$/path` reference of an action which the repository does not have.
@@ -862,12 +868,14 @@ impl RuleAction {
         self.shared.extend(new);
     }
 
-    /// `checkAction`: the inputs of the step against the inputs of the action.
-    fn check_action(&mut self, inputs: &[InputSpec<'_>], exec: &ExecAction, pos: Pos, describe: &str) {
+    /// `checkAction`: the inputs of the step against the inputs of the action. `docker`: the action runs a
+    /// container, so the runner also takes `args` and `entrypoint` from the step.
+    fn check_action(&mut self, inputs: &[InputSpec<'_>], docker: bool, exec: &ExecAction, pos: Pos, describe: &str) {
         let find = |id: &str| inputs.iter().find(|i| i.id == id);
         // The inputs of the step are defined by the action
         for (id, i) in exec.inputs.iter().flat_map(|m| m.iter()) {
             match find(id) {
+                None if docker && matches!(id.as_str(), "args" | "entrypoint") => {}
                 None => {
                     let names: Vec<&str> = inputs.iter().map(|i| i.name).collect();
                     let msg = format!(

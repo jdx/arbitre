@@ -22,3 +22,7 @@ pub(crate) static OUTDATED_POPULAR_ACTION_SPECS: &[&str] = &[
 pub(crate) static POPULAR_ACTION_RUNTIMES: &[(&str, &str)] = &[
     ("rhysd/action-setup-vim@v1", "node24"),
 ];
+
+/// `PopularDockerActionSpecs`, sorted.
+pub(crate) static POPULAR_DOCKER_ACTION_SPECS: &[&str] = &[
+];

@@ -24,6 +24,7 @@ fn popular_actions_dataset() {
     }
     assert!(outdated_popular_actions().windows(2).all(|w| w[0] < w[1]));
     assert!(is_sorted(popular_action_runtimes()));
+    assert!(POPULAR_DOCKER_ACTION_SPECS.windows(2).all(|w| w[0] < w[1]));
 }
 
 #[test]
@@ -55,6 +56,9 @@ fn lookups() {
     assert!(known_popular_action("actions/checkout@v2"));
     assert!(known_popular_action("actions/checkout@v4"));
     assert!(!known_popular_action("example/unknown@v1"));
+
+    assert!(is_popular_docker_action("github/super-linter@v7"));
+    assert!(!is_popular_docker_action("actions/checkout@v4"));
 
     assert_eq!(popular_action_runtime("docker/login-action@v4"), Some("node24"));
     assert_eq!(popular_action_runtime("example/unknown@v1"), None);

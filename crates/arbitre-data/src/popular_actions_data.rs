@@ -7535,3 +7535,21 @@ pub(crate) static POPULAR_ACTION_RUNTIMES: &[(&str, &str)] = &[
     ("treosh/lighthouse-ci-action@v13", "node24"),
     ("wearerequired/lint-action@v3", "node24"),
 ];
+
+/// `PopularDockerActionSpecs`, sorted.
+pub(crate) static POPULAR_DOCKER_ACTION_SPECS: &[&str] = &[
+    "EnricoMi/publish-unit-test-result-action@v1",
+    "EnricoMi/publish-unit-test-result-action@v2",
+    "actions/first-interaction@v1",
+    "dawidd6/action-send-mail@v1",
+    "docker/build-push-action@v1",
+    "github/super-linter@v3",
+    "github/super-linter@v4",
+    "github/super-linter@v5",
+    "github/super-linter@v6",
+    "github/super-linter@v7",
+    "peaceiris/actions-gh-pages@v2",
+    "pulumi/actions@v1",
+    "reviewdog/action-actionlint@v1",
+    "reviewdog/action-misspell@v1",
+];

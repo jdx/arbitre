@@ -15,3 +15,7 @@ pub(crate) static OUTDATED_POPULAR_ACTION_SPECS: &[&str] = &[
 /// `PopularActionRuntimes`, sorted by spec.
 pub(crate) static POPULAR_ACTION_RUNTIMES: &[(&str, &str)] = &[
 ];
+
+/// `PopularDockerActionSpecs`, sorted.
+pub(crate) static POPULAR_DOCKER_ACTION_SPECS: &[&str] = &[
+];

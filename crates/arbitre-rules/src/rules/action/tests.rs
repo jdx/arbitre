@@ -182,6 +182,45 @@ fn local_actions() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// The runner takes `args` and `entrypoint` from a step which runs a container action, declared or not.
+#[test]
+fn args_and_entrypoint_of_docker_actions() {
+    let (dir, cache) = repo(&[
+        ("docker/action.yml", "name: D\ndescription: d\nruns:\n  using: docker\n  image: docker://alpine:3.20\n"),
+        ("js/action.yml", "name: J\ndescription: d\nruns:\n  using: node24\n  main: action.yml\n"),
+        ("composite/action.yml", "name: C\ndescription: d\nruns:\n  using: composite\n  steps: []\n"),
+    ]);
+    let with = "        with: {EntryPoint: /bin/echo, args: hi, other: x}\n";
+    let mut src = steps(&[]);
+    for u in ["./docker", "github/super-linter@v7", "./js", "./composite"] {
+        src += &format!("      - uses: {u}\n{with}");
+    }
+    let have = lint_with(&src, Some("rules:\n  unpinned-uses: off\n"), cache);
+    let undefined: Vec<(&str, &str)> = have
+        .iter()
+        .map(|l| {
+            let line = l.split(':').next().unwrap();
+            (line, l.split('"').nth(1).unwrap())
+        })
+        .collect();
+    assert_eq!(
+        undefined,
+        [
+            ("7", "other"),
+            ("9", "other"),
+            ("11", "EntryPoint"),
+            ("11", "args"),
+            ("11", "other"),
+            ("13", "EntryPoint"),
+            ("13", "args"),
+            ("13", "other"),
+        ],
+        "{have:#?}"
+    );
+    assert!(have.iter().all(|l| l.ends_with("[unknown-action-input]")), "{have:#?}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn shared_findings() {
     let (dir, cache) = repo(&[("b/action.yml", "name: B\ninputs: 1\n")]);

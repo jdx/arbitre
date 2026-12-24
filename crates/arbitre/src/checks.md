@@ -4710,6 +4710,8 @@ test.yaml:14:11: input "additions" is not defined in action "My action" defined 
 
 When a step runs an action of the same repository (with the `./` or the `$/` form), arbitre reads the `action.yml` or `action.yaml` file in the directory of the action and validates the inputs at `with:`. It reports a required input that is missing, and an input that the action does not define (this commonly occurs by a typo).
 
+A step which runs a Docker action (`runs.using: docker`) may also give `args` and `entrypoint`, which the runner passes to the container whether or not the action declares them.
+
 The output keeps only the findings of these two rules: `arbitre --select missing-action-input,unknown-action-input` prints it when the action is in the repository. The workflow of the example has no checkout step, so a full run reports `local-action-checkout` for the first step as well.
 
 **Related.** The same two rules check the inputs of [popular actions](#check-popular-action-inputs), of [actions whose inputs only work together](#check-action-input-dependencies) and, with `--online`, of [any other action](#check-remote-action-metadata).

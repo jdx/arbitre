@@ -102,7 +102,7 @@ impl JobRun {
         // inputs and the env of action.yml
         let mut aenv = input_env(inputs);
         let menv = meta.env.clone().unwrap_or_default();
-        let ienv = if !menv.is_empty() || !meta.args.is_empty() {
+        let ienv = if !menv.is_empty() || meta.args.is_some() || !meta.entrypoint.is_empty() {
             // Go copies the contexts and the status functions only
             let mut c = Env { contexts: ev.contexts.clone(), status: ev.status.clone(), hash_files: None };
             let inp: BTreeMap<String, Value> =
@@ -124,20 +124,21 @@ impl JobRun {
         // `with.entrypoint` of the step stand in where it has none, as on every `uses: docker://` step. The values of
         // `with` have had their expressions replaced already, so they are not interpolated again.
         let mut args = Vec::new();
-        for a in &meta.args {
+        for a in meta.args.iter().flatten() {
             match ienv.interpolate(a) {
                 Ok(s) => args.push(s),
                 Err(err) => return failf(err.to_string()),
             }
         }
-        if meta.args.is_empty() {
+        if meta.args.is_none() {
             args = inputs.get("args").map(|a| split_args(a)).unwrap_or_default();
         }
+        // an empty `with.entrypoint` is none, but a `runs.entrypoint` that evaluates to nothing clears the image's
         let entrypoint = if meta.entrypoint.is_empty() {
-            inputs.get("entrypoint").cloned().unwrap_or_default()
+            inputs.get("entrypoint").filter(|ep| !ep.is_empty()).cloned()
         } else {
             match ienv.interpolate(&meta.entrypoint) {
-                Ok(ep) => ep,
+                Ok(ep) => Some(ep),
                 Err(err) => return failf(err.to_string()),
             }
         };
@@ -201,7 +202,7 @@ impl JobRun {
             format!("{}:{CTR_TOOLS}", rd.tool_cache),
         ]);
         create.extend(ea);
-        if !entrypoint.is_empty() {
+        if let Some(entrypoint) = entrypoint {
             create.extend(["--entrypoint".to_string(), entrypoint]);
         }
         create.push(image.clone());

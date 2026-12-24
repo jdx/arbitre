@@ -46,7 +46,8 @@ pub(crate) struct ActionMeta {
     pub(crate) image: String,
     // Docker actions
     pub(crate) entrypoint: String,
-    pub(crate) args: Vec<String>,
+    /// `None` without `runs.args`: an empty list is set, and takes the place of `with.args`.
+    pub(crate) args: Option<Vec<String>>,
     pub(crate) env: Option<BTreeMap<String, String>>,
     /// Composite.
     pub(crate) steps: Vec<Step>,
@@ -269,7 +270,7 @@ pub(crate) fn load_action_meta(d: &str, workspace: Option<&str>) -> Result<Actio
                             "entrypoint" => m.entrypoint = dec.string(rv),
                             "args" => match rv.kind {
                                 Kind::Sequence => {
-                                    m.args = rv.content.iter().map(|a| any_string(a).unwrap_or_default()).collect();
+                                    m.args = Some(rv.content.iter().map(|a| any_string(a).unwrap_or_default()).collect());
                                 }
                                 Kind::Scalar if rv.is_null() => {}
                                 _ => dec.mismatch(rv, "[]interface {}"),

@@ -518,6 +518,17 @@ impl JobRun {
                 Err(err) => return fail(self, err),
             }
         }
+        // the parser keeps these two inputs of a `docker://` step apart from the others
+        for (k, v) in [("entrypoint", &ex.entrypoint), ("args", &ex.args)] {
+            if let Some(v) = v {
+                match self.interp(ev, &v.value) {
+                    Ok(v) => {
+                        inputs.insert(k.to_string(), v);
+                    }
+                    Err(err) => return fail(self, err),
+                }
+            }
+        }
 
         if r.kind == UsesKind::Docker {
             let ra = ResolvedAction { spec: r.raw.clone(), ..Default::default() };

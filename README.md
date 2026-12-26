@@ -267,7 +267,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: jdx/arbitre@e96132ce6c8d7f0053b56b652f86d8b5ae3e8ef5 # v3.1.0
+      - uses: jdx/arbitre@5af0583c9b2d2fa84da88c0fa459e941abdee12b # v3.2.0
 ```
 
 Set `advanced-security: true` under `with:` to upload the findings to code scanning instead, which needs `security-events: write`. [Run arbitre in CI](https://arbitre.jdx.dev/ci) also covers mise, which verifies the download, the Docker image and problem matchers. [Git hooks and editors](https://arbitre.jdx.dev/hooks) covers hk and pre-commit.

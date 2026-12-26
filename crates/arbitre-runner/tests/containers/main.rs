@@ -312,6 +312,9 @@ type Test = (&'static str, fn());
 
 fn main() {
     sandbox::maybe_helper();
+    // The CLI checks whether stdout is a terminal even when we capture its output in memory.
+    let mut harness = T::default();
+    harness.setenv("NO_COLOR", "1");
     let filters: Vec<String> = std::env::args().skip(1).filter(|a| !a.starts_with('-')).collect();
     let selected: Vec<Test> = tests::TESTS
         .iter()

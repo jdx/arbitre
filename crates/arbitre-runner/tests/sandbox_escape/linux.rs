@@ -338,7 +338,8 @@ impl Drop for Victim {
 
 fn escape_other_process_environ() {
     let e = Env::new();
-    let victim = Victim(Command::new("sleep").arg("60").env_clear().env("VICTIM_SECRET", "hunter2").spawn().unwrap());
+    let sleep = arbitre_workflow::git::look_path("sleep").unwrap();
+    let victim = Victim(Command::new(sleep).arg("60").env_clear().env("VICTIM_SECRET", "hunter2").spawn().unwrap());
     let pid = victim.0.id();
     // control: the test process itself can read it (once the child has exec'd)
     let mut last = Err(std::io::Error::other("not read"));

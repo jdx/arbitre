@@ -38,7 +38,8 @@ impl LocalNode {
     /// None (the test is skipped) without a node on PATH that runs (`needNode`).
     fn find() -> Option<LocalNode> {
         let script = "console.log(process.execPath); console.log(process.versions.node.split('.')[0])";
-        let out = match Command::new("node").args(["-e", script]).output() {
+        // as the steps, which do not get it: a script that it preloads could print something first
+        let out = match Command::new("node").args(["-e", script]).env_remove("NODE_OPTIONS").output() {
             Ok(out) if out.status.success() => out,
             Ok(out) => {
                 eprintln!("skipped: node does not run: {}", String::from_utf8_lossy(&out.stderr));

@@ -1,5 +1,23 @@
 # Changelog
 
+## [3.2.0](https://github.com/jdx/arbitre/compare/v3.1.0...v3.2.0) - 2026-12-26
+
+### Added
+
+- *(run)* add --ref to run the workflow and files of a local commit ([#471](https://github.com/jdx/arbitre/pull/471))
+- *(online)* share the lookup cache between tokens with --online-cache-scope ([#465](https://github.com/jdx/arbitre/pull/465))
+- add the persisted-credentials check for actions/checkout v6+ ([#457](https://github.com/jdx/arbitre/pull/457))
+
+### Fixed
+
+- *(action)* accept with.args and with.entrypoint on Docker actions ([#473](https://github.com/jdx/arbitre/pull/473))
+- *(run)* do not treat a failing git in a checkout as no repository ([#467](https://github.com/jdx/arbitre/pull/467))
+
+### Other
+
+- keep tests that run git away from the repository of a hook ([#466](https://github.com/jdx/arbitre/pull/466))
+- *(release)* update the version to 3.1.0 in the download script, action.yml and the docs
+
 ## [3.1.0](https://github.com/jdx/arbitre/compare/v3.0.0...v3.1.0) - 2026-12-18
 
 ### Added

@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.3](https://github.com/jdx/arbitre/compare/arbitre-runner-v0.0.2...arbitre-runner-v0.0.3) - 2026-12-26
+
+### Added
+
+- *(run)* add --ref to run the workflow and files of a local commit ([#471](https://github.com/jdx/arbitre/pull/471))
+
+### Fixed
+
+- *(run)* pass with.args and with.entrypoint to Docker actions ([#472](https://github.com/jdx/arbitre/pull/472))
+- *(run)* do not treat a failing git in a checkout as no repository ([#467](https://github.com/jdx/arbitre/pull/467))
+
+### Other
+
+- only look for this run's containers after a Docker action times out ([#475](https://github.com/jdx/arbitre/pull/475))
+- *(run)* stop runner tests failing with text file busy ([#474](https://github.com/jdx/arbitre/pull/474))
+- keep tests that run git away from the repository of a hook ([#466](https://github.com/jdx/arbitre/pull/466))
+- make the deep tree tests fast on macOS ([#458](https://github.com/jdx/arbitre/pull/458))
+- do not depend on color, FHS paths or /etc symlinks ([#454](https://github.com/jdx/arbitre/pull/454))
+- *(release)* update the version to 3.1.0 in the download script, action.yml and the docs
+
 ## [0.0.2](https://github.com/jdx/arbitre/compare/arbitre-runner-v0.0.1...arbitre-runner-v0.0.2) - 2026-12-18
 
 ### Fixed

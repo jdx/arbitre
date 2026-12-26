@@ -10,6 +10,8 @@
 
 mod common;
 
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -23,17 +25,49 @@ fn one_at_a_time() -> MutexGuard<'static, ()> {
     L.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// `nodePathRoot`: the flags that let the steps read the installation of the node on PATH; None (the test is
-/// skipped) without one (`needNode`).
-fn node_path_root() -> Option<Vec<String>> {
-    let path = std::env::var_os("PATH")?;
-    let Some(node) = std::env::split_paths(&path).map(|d| d.join("node")).find(|p| p.is_file()) else {
-        eprintln!("skipped: node is not on PATH");
-        return None;
-    };
-    let node = node.canonicalize().unwrap_or(node);
-    let root = node.parent().and_then(|p| p.parent()).unwrap_or(&node);
-    Some(vec!["--allow-read".to_string(), root.to_string_lossy().into_owned()])
+/// The Node.js that `node` on PATH starts, which need not be that file: it can be a shim of a version manager.
+struct LocalNode {
+    /// `process.execPath`.
+    exe: PathBuf,
+    /// The major version. An action that declares `node<major>` runs on this Node.js; for any other version the runner
+    /// would download one, which a test must not do.
+    major: String,
+}
+
+impl LocalNode {
+    /// None (the test is skipped) without a node on PATH that runs (`needNode`).
+    fn find() -> Option<LocalNode> {
+        let script = "console.log(process.execPath); console.log(process.versions.node.split('.')[0])";
+        // as the steps, which do not get it: a script that it preloads could print something first
+        let out = match Command::new("node").args(["-e", script]).env_remove("NODE_OPTIONS").output() {
+            Ok(out) if out.status.success() => out,
+            Ok(out) => {
+                eprintln!("skipped: node does not run: {}", String::from_utf8_lossy(&out.stderr));
+                return None;
+            }
+            Err(e) => {
+                eprintln!("skipped: cannot run node: {e}");
+                return None;
+            }
+        };
+        let text = String::from_utf8(out.stdout).unwrap();
+        let mut lines = text.lines();
+        let (exe, major) = (lines.next().unwrap(), lines.next().unwrap());
+        Some(LocalNode { exe: PathBuf::from(exe), major: major.to_string() })
+    }
+
+    /// The PATH of a run, with the directory of this Node.js first.
+    fn path(&self) -> String {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let dirs = self.exe.parent().map(Path::to_path_buf).into_iter().chain(std::env::split_paths(&path));
+        std::env::join_paths(dirs).unwrap().into_string().unwrap()
+    }
+
+    /// `nodePathRoot`: the flags that let the steps read the installation.
+    fn allow_read(&self) -> [String; 2] {
+        let root = self.exe.parent().and_then(Path::parent).unwrap_or(&self.exe);
+        ["--allow-read".to_string(), root.to_string_lossy().into_owned()]
+    }
 }
 
 /// `TestLocalCompositeAction`.
@@ -230,6 +264,7 @@ jobs:
 #[test]
 fn node_action_pre_post_state() {
     let _serial = one_at_a_time();
+    let Some(node) = LocalNode::find() else { return };
     let wf = r#"on: push
 jobs:
   j:
@@ -242,22 +277,23 @@ jobs:
           multi-word input: spaces
       - run: echo "main output ${{ steps.n.outputs.greeting }}"
 "#;
-    let files = [
-        (
-            "act/action.yml",
-            r#"name: n
+    let action = format!(
+        r#"name: n
 inputs:
   who:
     default: nobody
   multi-word input:
     default: x
 runs:
-  using: node24
+  using: node{}
   pre: pre.js
   main: main.js
   post: post.js
 "#,
-        ),
+        node.major
+    );
+    let files = [
+        ("act/action.yml", action.as_str()),
         (
             "act/pre.js",
             r#"console.log("pre: state not set yet", process.env.STATE_started || "(none)"); console.log("::save-state name=started::yes")"#,
@@ -271,8 +307,9 @@ runs:
             r#"console.log("post: STATE_started=" + process.env.STATE_started + " STATE_value=" + process.env.STATE_value)"#,
         ),
     ];
-    let Some(r) = action_repo(wf, &files) else { return };
-    let Some(allow) = node_path_root() else { return };
+    let Some(mut r) = action_repo(wf, &files) else { return };
+    r.env.push(("PATH".to_string(), node.path()));
+    let allow = node.allow_read();
     let allow: Vec<&str> = allow.iter().map(String::as_str).collect();
     let out = r.must_run(0, &allow);
     assert_has(

@@ -87,7 +87,7 @@ upstream checkouts untouched.
 Use the [upstream feature review guide](docs/upstream-feature-review.md) to review and port relevant behavior. Updating a pin alone does not implement it.
 
 - **Rust.** The workspace is the root `Cargo.toml` with one crate per part in `crates/` (the "Crates" section of [docs/rust-port.md](docs/rust-port.md) lists them). `cargo` runs through mbx when mise is active; plain `cargo` from rustup works too.
-- **Missing tools.** Tests skip ShellCheck and Pyflakes checks when those tools are missing. The `github-script` test also skips without Node.js on `PATH`. `mise install` provides ShellCheck and Pyflakes.
+- **Missing tools.** Tests skip ShellCheck and Pyflakes checks when those tools are missing. The `github-script` test and the test that runs a JavaScript action also skip without Node.js on `PATH`; the latter uses whichever version is there and downloads none. `mise install` provides ShellCheck and Pyflakes.
 - **Windows.** CI runs the tests of the action and of the download script on Windows. The tool that maintains `docs/checks.md` runs on Linux and macOS only.
 
 `mise tasks` lists every task. These are the ones you use while you develop:

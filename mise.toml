@@ -17,17 +17,13 @@ gh-actions-lock = "latest"
 [upgrade_prs]
 minimum_release_age = "7d"
 
+# `mise run upstream:update` updates the excluded tools: each has to have the
+# version of its submodule in .gitmodules, which upstream:check verifies.
 [upgrade_prs.groups.tools]
 tools = ["*"]
-exclude_tools = ["zizmor"]
+exclude_tools = ["pipx:pyflakes", "shellcheck", "zizmor"]
 bump = true
 automerge = true
-
-# Waits for review: scripts/zizmor-diff/mapping.json is written for one zizmor
-# version and has to move with it.
-[upgrade_prs.groups.zizmor]
-tools = ["zizmor"]
-bump = true
 
 # Waits for review: the docs:wasm task pins the wasm-bindgen command, which has to
 # have the version of the crate.

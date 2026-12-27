@@ -29,7 +29,7 @@ jobs:
       # upstream manager, and mbx, the `cargo` wrapper. Installing mbx from mise.lock puts it on PATH for the
       # mr-boxington action, so the action and the wrapper use one mbx. Rust comes from the runner.
       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
-      - uses: jdx/mr-boxington-action@3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6 # v1.10.0
+      - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
       # crates/arbitre/tests/golden.rs and the other harnesses compare the findings with the golden files of testdata
       - name: Test
         run: cargo test --workspace --locked --no-fail-fast
@@ -52,7 +52,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
-      - uses: jdx/mr-boxington-action@3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6 # v1.10.0
+      - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
       # Builds the playground from crates/arbitre-wasm, then runs the playground tests against it (the permalinks
       # in docs/checks.md etc.)
       - name: Test playground
@@ -71,7 +71,7 @@ jobs:
         with:
           install_args: mr-boxington
           cache: false
-      - uses: jdx/mr-boxington-action@3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6 # v1.10.0
+      - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
       - run: rustup component add clippy rustfmt
       - name: Check formatting
         run: cargo fmt --check
@@ -86,7 +86,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
-      - uses: jdx/mr-boxington-action@3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6 # v1.10.0
+      - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
       - run: rustup component add clippy rustfmt
       # rustfmt, clippy, shellcheck, the workflows of this repository, and docs/rules.md, schema/*.json, the
       # examples of docs/checks.md, arbitre.usage.kdl and docs/cli-reference.md, which cargo xtask writes (hk.pkl)

@@ -28,7 +28,7 @@ jobs:
       # All the tools of mise.toml: shellcheck and pyflakes, whose tests are skipped without them, node for the
       # upstream manager, and mbx, the `cargo` wrapper. Installing mbx from mise.lock puts it on PATH for the
       # mr-boxington action, so the action and the wrapper use one mbx. Rust comes from the runner.
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
       - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
       # crates/arbitre/tests/golden.rs and the other harnesses compare the findings with the golden files of testdata
       - name: Test
@@ -51,7 +51,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
       - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
       # Builds the playground from crates/arbitre-wasm, then runs the playground tests against it (the permalinks
       # in docs/checks.md etc.)
@@ -67,7 +67,7 @@ jobs:
           persist-credentials: false
       # This job only builds Rust, so it installs only mbx, the `cargo` wrapper in mise.toml. Rust comes from the
       # runner.
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           install_args: mr-boxington
           cache: false
@@ -85,7 +85,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
       - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
       - run: rustup component add clippy rustfmt
       # rustfmt, clippy, shellcheck, the workflows of this repository, and docs/rules.md, schema/*.json, the

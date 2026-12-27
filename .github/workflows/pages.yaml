@@ -31,7 +31,7 @@ jobs:
           # Needed for the "last updated" dates
           fetch-depth: 0
           persist-credentials: false
-      - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
       # Builds the playground wasm from crates/arbitre-wasm (Rust from the runner, the wasm32 target and wasm-bindgen
       # from the docs:wasm task), installs the npm dependencies and runs `vitepress build`
       - run: mise run docs:build

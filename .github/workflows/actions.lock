@@ -4,20 +4,20 @@
 version: 'v0.0.3'
 workflows:
     '.github/workflows/action.yaml':
-        - 'actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803'
+        - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'github/codeql-action@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2'
         - 'jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca'
         - 'jdx/mr-boxington-action@3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6'
     '.github/workflows/auto-merge-release.yaml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
     '.github/workflows/ci.yaml':
-        - 'actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803'
+        - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc'
         - 'jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca'
         - 'jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c'
         - 'jdx/mr-boxington-action@3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6'
     '.github/workflows/codeql.yaml':
-        - 'actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803'
+        - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'github/codeql-action@24c54180a607b1449ed407dd24f251e4e9147c8d'
     '.github/workflows/comment-release-fixes.yml': []
     '.github/workflows/dependency-updates.yaml':
@@ -27,13 +27,13 @@ workflows:
         - 'jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c'
         - 'jdx/mr-boxington-action@3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6'
     '.github/workflows/download.yaml':
-        - 'actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803'
+        - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
     '.github/workflows/generate.yaml':
-        - 'actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803'
+        - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1'
     '.github/workflows/link-discussions.yml': []
     '.github/workflows/matcher.yaml':
-        - 'actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803'
+        - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c'
     '.github/workflows/notify-docs-failure.yaml': []
     '.github/workflows/pages.yaml':
@@ -61,7 +61,7 @@ workflows:
         - 'ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8'
         - 'taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6'
     '.github/workflows/schema-pin.yaml':
-        - 'actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803'
+        - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1'
 dependencies:
     'actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8':
@@ -79,11 +79,6 @@ dependencies:
     'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1':
         ref: 'v7.0.1'
         commit: 'sha1-3d3c42e5aac5ba805825da76410c181273ba90b1'
-        owner_id: 44036562
-        repo_id: 197814629
-    'actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803':
-        ref: 'v6.1.0'
-        commit: 'sha1-d23441a48e516b6c34aea4fa41551a30e30af803'
         owner_id: 44036562
         repo_id: 197814629
     'actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e':

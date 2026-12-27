@@ -9,7 +9,50 @@ pkl = "latest"
 shellcheck = "0.11.0"
 zizmor = "1.33.1"
 uv = "latest"
+# Updates .github/workflows/actions.lock along with the actions.
+gh-actions-lock = "latest"
 "pipx:pyflakes" = "4.0.3"
+
+# Update pull requests, opened by .github/workflows/dependency-updates.yaml.
+[upgrade_prs]
+minimum_release_age = "7d"
+
+[upgrade_prs.groups.tools]
+tools = ["*"]
+exclude_tools = ["zizmor"]
+bump = true
+automerge = true
+
+# Waits for review: scripts/zizmor-diff/mapping.json is written for one zizmor
+# version and has to move with it.
+[upgrade_prs.groups.zizmor]
+tools = ["zizmor"]
+bump = true
+
+# Waits for review: the docs:wasm task pins the wasm-bindgen command, which has to
+# have the version of the crate.
+[upgrade_prs.groups.wasm-bindgen]
+cargo = ["wasm-bindgen"]
+bump = true
+
+[upgrade_prs.groups.cargo]
+cargo = ["*"]
+bump = true
+breaking = "separate"
+automerge = true
+
+[upgrade_prs.groups.docs]
+dir = "docs"
+npm = ["*"]
+bump = true
+breaking = "separate"
+automerge = true
+
+[upgrade_prs.groups.github-actions]
+github-actions = ["*"]
+bump = true
+breaking = "separate"
+automerge = true
 
 [wrappers.cargo]
 command = "mbx"

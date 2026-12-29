@@ -69,9 +69,9 @@ The repository is the nearest directory, from the working directory upward, that
 
 | What | Where | Notes |
 | --- | --- | --- |
-| Workflow files | The `.yml` and `.yaml` files directly in `.github/workflows` | GitHub does not load files in subdirectories (test data, prompts, tool configuration), so a run without operands does not check them. |
+| Workflow files | The `.yml` and `.yaml` files directly in `.github/workflows`, and in `.depot/workflows` with [`platform: depot`](./config.md#platform) | GitHub does not load files in subdirectories (test data, prompts, tool configuration), so a run without operands does not check them. |
 | Dependabot configuration | `.github/dependabot.yml` or `.github/dependabot.yaml` | The Dependabot rules apply, not the workflow rules. See [the check](./checks.md#check-dependabot-syntax). |
-| Composite actions | `action.yml` or `action.yaml` in any directory of the repository, and in the directories that a local `uses: ./path` refers to | In a git repository the search reads only the files that `git ls-files` lists (tracked, and untracked but not ignored; only tracked when `status.showUntrackedFiles` is `no`, as in a dotfiles repository in your home directory), so ignored directories and repositories cloned inside the project are not read. Without git it walks the tree and does not enter another repository. Either way it skips directories named `.git`, `node_modules`, `vendor`, `testdata`, `fixtures`, `.venv`, `venv`, `target` and `dist`, but a `uses:` that refers to an action there still brings it in. An `action.yml` directly in `.github/workflows` is a workflow, and one in a subdirectory is an action. See [composite actions](./checks.md#check-composite-actions). |
+| Composite actions | `action.yml` or `action.yaml` in any directory of the repository except `.github/workflows` and `.depot/workflows`, and in the directories that a local `uses: ./path` refers to | In a git repository the search reads only the files that `git ls-files` lists (tracked, and untracked but not ignored; only tracked when `status.showUntrackedFiles` is `no`, as in a dotfiles repository in your home directory), so ignored directories and repositories cloned inside the project are not read. Without git it walks the tree and does not enter another repository. Either way it skips directories named `.git`, `node_modules`, `vendor`, `testdata`, `fixtures`, `.venv`, `venv`, `target` and `dist`, but a `uses:` that refers to an action there still brings it in. An `action.yml` directly in `.github/workflows` is a workflow, and one in a subdirectory is an action. See [composite actions](./checks.md#check-composite-actions). |
 | The Actions lock file | `.github/workflows/actions.lock`, when it exists | See [the check](./checks.md#check-actions-lock). |
 
 Outside a repository, `arbitre` without operands exits with status 3 and the message `no project was found in any parent directories of`, followed by the directory.
@@ -99,7 +99,7 @@ The name of the input decides how arbitre checks it. A file operand follows the 
 | Name | Checked as |
 | --- | --- |
 | `dependabot.yml` or `dependabot.yaml`, in a directory named `.github`, or as a bare name that you give to stdin | A Dependabot configuration |
-| `action.yml` or `action.yaml`, anywhere except directly in `.github/workflows` | A composite action |
+| `action.yml` or `action.yaml`, anywhere except directly in `.github/workflows` or `.depot/workflows` | A composite action |
 | `.github/workflows/actions.lock`, or a path that ends in `/.github/workflows/actions.lock` | The Actions lock file |
 | Anything else, including the default `<stdin>` | A workflow |
 

@@ -575,3 +575,15 @@ fn aliased_input_definitions() {
         Some("line 1: unexpected key \"<<\" for definition of input \"b\"")
     );
 }
+
+/// A timestamp key is a string, so it is set before the merge like any other key, and the merged entry with the same
+/// key is neither added nor decoded.
+#[test]
+fn timestamp_key_wins_over_merge() {
+    let src = "runs:\n  using: docker\n  env:\n    2001-01-01: own\n    <<: {2001-01-01: {a: 1, a: 2}, b: merged}\n";
+    let m = decode_action_metadata(src.as_bytes(), false).unwrap();
+    assert_eq!(
+        m.runs.env,
+        Some(vec![("2001-01-01".to_string(), Any::Str("own".into())), ("b".to_string(), Any::Str("merged".into()))])
+    );
+}

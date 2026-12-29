@@ -179,14 +179,14 @@ fn mapping_fields(
         return;
     }
     // The keys of the mapping which has the merge are set already; yaml.v4 decodes them into `any`, so only a string
-    // can be the name of a field
+    // can be the name of a field. A timestamp is a string in the files GitHub reads (`Ctor::for_github_document`)
     let mut own;
     let merged = match merged {
         Some(m) => m,
         None => {
             own = pairs
                 .iter()
-                .filter(|(k, _)| k.kind == Kind::Scalar && matches!(scalar(k), Scalar::Str(_)))
+                .filter(|(k, _)| k.kind == Kind::Scalar && matches!(scalar(k), Scalar::Str(_) | Scalar::Timestamp(_)))
                 .map(|(k, _)| k.value.clone())
                 .collect();
             &mut own

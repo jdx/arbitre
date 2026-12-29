@@ -209,16 +209,22 @@ fn read_siblings(root: Option<&str>, dirs: &[&str]) -> SiblingScan {
     let mut files = Vec::new();
     let mut parse_ok = false; // no directory that can be read, no facts
     let mut github_ok = false;
+    let mut all_read = true;
     let github = gopath::join(&[root, GITHUB_WORKFLOWS_DIR]);
     for dir in existing_dirs(root, dirs) {
-        let Some(entries) = read_dir_sorted(&dir) else { return scan };
-        parse_ok = true;
         let on_github = dir == github;
+        // no facts without all the workflows, but the calls of the others are known
+        let Some(entries) = read_dir_sorted(&dir) else {
+            all_read = false;
+            continue;
+        };
+        parse_ok = true;
         github_ok |= on_github;
         files.extend(
             entries.into_iter().filter(|(n, d)| !d && yaml_ext(n)).map(|(n, _)| (gopath::join(&[&dir, &n]), on_github)),
         );
     }
+    parse_ok &= all_read;
     let mut by_name = HashMap::new();
     let mut github_by_name = HashMap::new();
     // the facts stop at the first workflow that cannot be read; the calls go on with the others
@@ -351,5 +357,27 @@ mod tests {
             HashSet::from([".github/workflows/build.yml".to_string(), "named".to_string()])
         );
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_directory_that_cannot_be_read_keeps_the_calls_of_the_other() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = std::env::temp_dir().join(format!("arbitre-siblings-unreadable-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (github, depot) = (root.join(GITHUB_WORKFLOWS_DIR), root.join(DEPOT_WORKFLOWS_DIR));
+        fs::create_dir_all(&github).unwrap();
+        fs::create_dir_all(&depot).unwrap();
+        fs::write(github.join("a.yml"), "name: A\non: push\njobs:\n  b:\n    uses: ./.github/workflows/b.yml\n")
+            .unwrap();
+        fs::set_permissions(&depot, fs::Permissions::from_mode(0o000)).unwrap();
+        let unreadable = fs::read_dir(&depot).is_err(); // root reads it anyway
+        let scan = read_siblings(Some(&root.to_string_lossy()), &[GITHUB_WORKFLOWS_DIR, DEPOT_WORKFLOWS_DIR]);
+        fs::set_permissions(&depot, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(scan.refs["w:.github/workflows/b.yml"].len(), 1);
+        assert_eq!(scan.by_name.is_none(), unreadable);
+        assert!(scan.github_by_name.unwrap().contains_key("a"));
     }
 }

@@ -191,3 +191,33 @@ fn github_workflows_do_not_wait_for_workflows_of_depot() {
     assert_eq!(ids("push", "[push, pull_request]"), Vec::<String>::new());
     assert_eq!(ids("[push, pull_request]", "push"), ["untrusted-artifact", "untrusted-checkout"]);
 }
+
+#[test]
+fn the_lock_file_does_not_pin_an_action_which_depot_runs() {
+    let caller = |name: &str| workflow(name, "push").replace("run: echo ok", "uses: ./.github/actions/a");
+    let action = "name: a\ndescription: a\nruns:\n  using: composite\n  steps:\n    - uses: actions/checkout@v6.0.2\n";
+    let lock = "version: 'v0.0.3'\nworkflows:\n    '.github/workflows/ci.yml':\n        - 'actions/checkout@v6.0.2'\ndependencies:\n    'actions/checkout@v6.0.2':\n        ref: 'v6.0.2'\n        commit: 'sha1-de0fac2e4500dabe0009e67214ff5f5447ce83dd'\n        owner_id: 1\n        repo_id: 2\n";
+    let github = caller("CI");
+    let depot = caller("CD");
+    let mut files = vec![
+        (".github/arbitre.yaml", DEPOT),
+        (".github/workflows/actions.lock", lock),
+        (".github/workflows/ci.yml", github.as_str()),
+        (".github/actions/a/action.yml", action),
+    ];
+    let unpinned = |files: &[(&str, &str)]| {
+        let d = repo(files);
+        let opts = LinterOptions {
+            working_dir: d.path().to_string_lossy().into_owned(),
+            profile: Some(arbitre_config::registry::Profile::Default),
+            ..Default::default()
+        };
+        let l = Linter::new(Output::discard(), Output::discard(), opts).unwrap();
+        let file = d.path().join(".github/actions/a/action.yml").to_string_lossy().into_owned();
+        let errs = l.lint_files(&[file], None).unwrap();
+        errs.iter().filter(|e| e.id == "unpinned-uses").count()
+    };
+    assert_eq!(unpinned(&files), 0);
+    files.push((".depot/workflows/cd.yml", &depot));
+    assert_eq!(unpinned(&files), 1);
+}

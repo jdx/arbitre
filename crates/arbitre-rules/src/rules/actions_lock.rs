@@ -71,6 +71,8 @@ pub fn workflow_key_of(root: &str, file: &str) -> String {
 pub struct LockScope {
     pub lock: Arc<ActionsLock>,
     pub keys: Vec<String>,
+    /// Workflows that Depot runs were left out of `keys`: the lock file does not cover every run of the file.
+    pub depot: bool,
 }
 
 /// `RuleEnv.lockScope`.
@@ -85,14 +87,17 @@ pub fn lock_scope(env: &RuleEnv<'_>) -> Option<LockScope> {
         if k.is_empty() { Vec::new() } else { vec![k] }
     };
     // The lock file is GitHub's: it has nothing to say about the workflows which Depot runs
+    let all = keys.len();
     keys.retain(|k| !k.strip_prefix(DEPOT_WORKFLOWS_DIR).is_some_and(|r| r.starts_with('/')));
     if keys.is_empty() {
         return None;
     }
-    Some(LockScope { lock: lock.clone(), keys })
+    let depot = keys.len() < all;
+    Some(LockScope { lock: lock.clone(), keys, depot })
 }
 
-/// `workflowLock`: the lock file as it holds the file being linted to itself: every workflow of the scope is listed.
+/// `workflowLock`: the lock file as it holds the file being linted to itself: every workflow of the scope is
+/// listed, and Depot runs none.
 pub struct WorkflowLock {
     lock: Arc<ActionsLock>,
     keys: Vec<String>,
@@ -102,7 +107,7 @@ impl WorkflowLock {
     /// `RuleEnv.workflowLock`: `None` when there is nothing to apply.
     pub fn of(env: &RuleEnv<'_>) -> Option<WorkflowLock> {
         let sc = lock_scope(env)?;
-        if !sc.keys.iter().all(|k| sc.lock.lists_workflow(k)) {
+        if sc.depot || !sc.keys.iter().all(|k| sc.lock.lists_workflow(k)) {
             return None;
         }
         Some(WorkflowLock { lock: sc.lock, keys: sc.keys })

@@ -565,7 +565,7 @@ impl Linter {
     /// `.github/workflows`; the actions are used by both. The path decides alone: a file which does not exist yet and
     /// comes from stdin has no project.
     pub(crate) fn syntax_of(&self, path: &str, cfg: &Cfg) -> Syntax {
-        let dir = gopath::dir(&self.abs_file_path(path).replace('\\', "/"));
+        let dir = gopath::slash_dir(&gopath::to_slash(&self.abs_file_path(path)));
         let on_github = path != "<stdin>" && dir.ends_with(&format!("/{GITHUB_WORKFLOWS_DIR}"));
         if or_default(cfg).is_depot() && !on_github { Syntax::Depot } else { Syntax::GitHub }
     }

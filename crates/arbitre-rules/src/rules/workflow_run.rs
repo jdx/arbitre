@@ -1,13 +1,11 @@
 //! The port of rule_workflow_run.go: the workflow names at `workflows:` of a `workflow_run` event.
 
-use arbitre_config::gopath;
 use arbitre_core::gofmt::{go_quote, go_to_lower};
 use arbitre_workflow::action::GITHUB_WORKFLOWS_DIR;
 use arbitre_workflow::ast::{Event, Workflow};
 
-use super::unreachable_required_check::check_workflow_rel;
 use super::untrusted::rule_enabled;
-use super::untrusted::siblings::SiblingWorkflows;
+use super::untrusted::siblings::{SiblingWorkflows, runs_on_github};
 use crate::pass::{Pass, VisitResult};
 use crate::rule::{ActionScope, Rule, RuleBase, RuleFactory};
 
@@ -87,8 +85,7 @@ pub static FACTORY: RuleFactory = RuleFactory {
     new: |env| {
         // GitHub does not know the workflows of Depot, so a workflow which GitHub runs cannot wait for one
         const GITHUB: &[&str] = &[GITHUB_WORKFLOWS_DIR];
-        let p = if gopath::is_abs(env.path) { env.path.to_string() } else { gopath::join(&[env.cwd, env.path]) };
-        let on_github = env.project_root.is_some_and(|r| check_workflow_rel(r, &gopath::abs(&p), GITHUB).is_some());
+        let on_github = runs_on_github(env.project_root, env.path, env.cwd);
         let dirs = if on_github { GITHUB } else { env.workflow_dirs() };
         vec![Box::new(RuleWorkflowRun::new(env.project_root, dirs))]
     },

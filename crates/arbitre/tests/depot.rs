@@ -165,3 +165,29 @@ fn an_action_knows_its_depot_callers() {
     let json = format!("{:?}", f.unwrap());
     assert!(json.contains(".depot/workflows/ci.yml"), "{json}");
 }
+
+#[test]
+fn github_workflows_do_not_wait_for_workflows_of_depot() {
+    let listener = "on:\n  workflow_run:\n    workflows: [Build]\n    types: [completed]\npermissions: {}\njobs:\n  a:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - uses: actions/checkout@v5\n        with:\n          ref: ${{ github.event.workflow_run.head_sha }}\n      - run: make\n      - uses: actions/download-artifact@v5\n        with:\n          run-id: ${{ github.event.workflow_run.id }}\n          github-token: ${{ github.token }}\n          name: build\n          path: build\n      - run: ./build/tool\n";
+    let ids = |github: &str, depot: &str| {
+        let d = repo(&[
+            (".github/arbitre.yaml", DEPOT),
+            (".github/workflows/build.yml", &workflow("Build", github)),
+            (".depot/workflows/build.yml", &workflow("Build", depot)),
+            (".github/workflows/listen.yml", listener),
+        ]);
+        let opts = LinterOptions {
+            working_dir: d.path().to_string_lossy().into_owned(),
+            profile: Some(arbitre_config::registry::Profile::Default),
+            ..Default::default()
+        };
+        let l = Linter::new(Output::discard(), Output::discard(), opts).unwrap();
+        let mut ids: Vec<_> = l.lint_repository("").unwrap().iter().map(|e| e.id.to_string()).collect();
+        ids.retain(|i| i.starts_with("untrusted-"));
+        ids.sort();
+        ids.dedup();
+        ids
+    };
+    assert_eq!(ids("push", "[push, pull_request]"), Vec::<String>::new());
+    assert_eq!(ids("[push, pull_request]", "push"), ["untrusted-artifact", "untrusted-checkout"]);
+}

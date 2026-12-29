@@ -30,7 +30,7 @@ use crate::rules::untrusted::conditions::{
     is_permission_gate, needed_events, step_runs_after_failure,
 };
 use crate::rules::untrusted::privileged_events;
-use crate::rules::untrusted::siblings::parse_workflow_file;
+use crate::rules::untrusted::siblings::{parse_workflow_file, runs_on_github};
 use crate::support::helpers::untrusted_value;
 use crate::support::posture::{PRIVILEGED_TRIGGERS, flatten_steps, step_action};
 use crate::support::refs::{ExprRef, string_expr_refs};
@@ -258,7 +258,7 @@ impl Checker<'_> {
             }
 
             // the events that the caller runs for: its own, and the ones of the workflows that call it
-            let mut events = privileged_events(cw, self.sib);
+            let mut events = privileged_events(cw, self.sib, runs_on_github(Some(root), &r.file, root));
             let mut outer = Vec::new();
             if cw.find_workflow_call_event().is_some() {
                 outer = self.call_contexts(&format!("w:{}", r.file), depth + 1, seen, &input_defaults(cw));

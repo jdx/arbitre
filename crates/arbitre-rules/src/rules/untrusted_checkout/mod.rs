@@ -28,7 +28,7 @@ use super::untrusted::conditions::{
     PermissionGateState, condition_is_guard, events_after_condition, flatten_steps_group, go_space, is_permission_gate,
     needed_events, step_runs_after_failure,
 };
-use super::untrusted::siblings::SiblingWorkflows;
+use super::untrusted::siblings::{SiblingWorkflows, runs_on_github};
 use super::untrusted::{privileged_events, rule_enabled};
 use crate::pass::{Pass, VisitResult};
 use crate::rule::{ActionScope, Rule, RuleBase, RuleFactory};
@@ -364,7 +364,8 @@ impl<'a> Checker<'a> {
     /// `VisitWorkflowPre`.
     fn workflow(&mut self, n: &Workflow, path: &str, cwd: &str) {
         let w = self.wf;
-        self.privileged = privileged_events(n, self.sib);
+        let on_github = runs_on_github(self.root, path, cwd);
+        self.privileged = privileged_events(n, self.sib, on_github);
         let mut callee_known = false;
         let reusable = n.find_workflow_call_event().is_some();
         if reusable || n.action.is_some() {
@@ -409,7 +410,7 @@ impl<'a> Checker<'a> {
             callers_known = callers.callers.iter().all(|c| !c.events.is_empty());
         }
         self.all_privileged = self.privileged.clone();
-        self.guard = checkout_guard_events(n, &self.privileged, self.sib, callee_known);
+        self.guard = checkout_guard_events(n, &self.privileged, self.sib, on_github, callee_known);
         // An event that is known says nothing about the callers that are not
         self.callee = "";
         if !callers_known {

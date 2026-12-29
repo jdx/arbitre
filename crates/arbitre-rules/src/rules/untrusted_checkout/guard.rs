@@ -181,6 +181,7 @@ pub fn checkout_guard_events(
     w: &Workflow,
     privileged: &[String],
     sib: &SiblingWorkflows,
+    on_github: bool,
     callee_known: bool,
 ) -> CheckoutEvents {
     let mut ev = CheckoutEvents { applies: false, all: !privileged.is_empty() };
@@ -191,7 +192,7 @@ pub fn checkout_guard_events(
                 // the upstream workflows are the ones of the events of this file: a reusable workflow that a
                 // workflow_run workflow calls has none, so what reaches it is not known to be the run of a pull request
                 let evs = webhook_events(w, &[event]);
-                let covered = !evs.is_empty() && evs.iter().all(|we| upstream_workflows_pr_only(sib, we));
+                let covered = !evs.is_empty() && evs.iter().all(|we| upstream_workflows_pr_only(sib, on_github, we));
                 if covered {
                     ev.applies = true;
                 } else {

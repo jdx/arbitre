@@ -12,12 +12,13 @@ use std::sync::OnceLock;
 
 use arbitre_config::gopath;
 use arbitre_core::gofmt::go_to_lower;
-use arbitre_workflow::action::DEPOT_WORKFLOWS_DIR;
+use arbitre_workflow::action::{DEPOT_WORKFLOWS_DIR, GITHUB_WORKFLOWS_DIR};
 use arbitre_workflow::ast::{Exec, Workflow};
 use arbitre_workflow::graph::{NodeKind, local_target};
 use arbitre_yaml::Kind;
 
 use super::conditions::trusted_upstream_event;
+use crate::rules::unreachable_required_check::check_workflow_rel;
 use crate::support::posture::flatten_steps;
 
 /// `upstreamFacts`: what is known of the events of a workflow that a `workflow_run` event can wait for.
@@ -45,6 +46,15 @@ struct SiblingScan {
     refs: HashMap<String, Vec<CallRef>>,
     /// The facts of the workflows by their lower-cased names; `None` when they could not be determined.
     by_name: Option<HashMap<String, UpstreamFacts>>,
+    /// The same for the workflows that GitHub runs only.
+    github_by_name: Option<HashMap<String, UpstreamFacts>>,
+}
+
+/// Whether GitHub runs the file as a workflow. GitHub does not know the workflows of Depot, so such a workflow can
+/// wait only for the ones of GitHub.
+pub fn runs_on_github(root: Option<&str>, path: &str, cwd: &str) -> bool {
+    let p = if gopath::is_abs(path) { path.to_string() } else { gopath::join(&[cwd, path]) };
+    root.is_some_and(|r| check_workflow_rel(r, &gopath::abs(&p), &[GITHUB_WORKFLOWS_DIR]).is_some())
 }
 
 /// `workflowNames`: the names of the workflows of a project, lower-cased so that the check is lenient about letter
@@ -79,9 +89,11 @@ impl SiblingWorkflows {
 
     /// `parsed`: for the workflows of the project by their lower-cased names, whether they have events and all of
     /// them are trusted ones (for all the workflows of a name that several have). `None` when they could not be
-    /// determined: a file that cannot be read or parsed, or a name with an expression.
-    pub fn parsed(&self) -> Option<&HashMap<String, UpstreamFacts>> {
-        self.scanned().by_name.as_ref()
+    /// determined: a file that cannot be read or parsed, or a name with an expression. `on_github` leaves out the
+    /// workflows of Depot, for a workflow that GitHub runs (see [`runs_on_github`]).
+    pub fn parsed(&self, on_github: bool) -> Option<&HashMap<String, UpstreamFacts>> {
+        let scan = self.scanned();
+        if on_github { scan.github_by_name.as_ref() } else { scan.by_name.as_ref() }
     }
 
     /// `callRefs`: the calls of the callee, by its key.
@@ -196,29 +208,38 @@ fn read_siblings(root: Option<&str>, dirs: &[&str]) -> SiblingScan {
     let Some(root) = root else { return scan };
     let mut files = Vec::new();
     let mut parse_ok = false; // no directory that can be read, no facts
+    let mut github_ok = false;
+    let github = gopath::join(&[root, GITHUB_WORKFLOWS_DIR]);
     for dir in existing_dirs(root, dirs) {
         let Some(entries) = read_dir_sorted(&dir) else { return scan };
         parse_ok = true;
-        files.extend(entries.into_iter().filter(|(n, d)| !d && yaml_ext(n)).map(|(n, _)| gopath::join(&[&dir, &n])));
+        let on_github = dir == github;
+        github_ok |= on_github;
+        files.extend(
+            entries.into_iter().filter(|(n, d)| !d && yaml_ext(n)).map(|(n, _)| (gopath::join(&[&dir, &n]), on_github)),
+        );
     }
     let mut by_name = HashMap::new();
+    let mut github_by_name = HashMap::new();
     // the facts stop at the first workflow that cannot be read; the calls go on with the others
-    for p in files {
+    for (p, on_github) in files {
         let w = match parse_workflow_file(&p) {
             Ok(Some(w)) => w,
             Ok(None) | Err(_) => {
                 parse_ok = false;
+                github_ok &= !on_github;
                 continue;
             }
         };
         let rel = gopath::rel_slash(root, &p);
-        if parse_ok {
+        if parse_ok || github_ok && on_github {
             let name = match &w.name {
                 Some(n) if !n.value.is_empty() => n.value.clone(),
                 _ => rel.clone().unwrap_or_default(),
             };
             if name.contains("${{") {
                 parse_ok = false;
+                github_ok &= !on_github;
             } else {
                 let on = w.on.as_deref().unwrap_or_default();
                 let mut facts = if on.is_empty() { 0 } else { UPSTREAM_TRUSTED | UPSTREAM_PR_ONLY };
@@ -235,6 +256,9 @@ fn read_siblings(root: Option<&str>, dirs: &[&str]) -> SiblingScan {
                 let mut names = rel.as_deref().map(depot_aliases).unwrap_or_default();
                 names.push(go_to_lower(&name));
                 for name in names {
+                    if on_github {
+                        *github_by_name.entry(name.clone()).or_insert(facts) &= facts;
+                    }
                     *by_name.entry(name).or_insert(facts) &= facts;
                 }
             }
@@ -246,6 +270,9 @@ fn read_siblings(root: Option<&str>, dirs: &[&str]) -> SiblingScan {
     sort_call_refs(&mut scan.refs);
     if parse_ok {
         scan.by_name = Some(by_name);
+    }
+    if github_ok {
+        scan.github_by_name = Some(github_by_name);
     }
     scan
 }
@@ -296,8 +323,6 @@ fn sort_call_refs(refs: &mut HashMap<String, Vec<CallRef>>) {
 
 #[cfg(test)]
 mod tests {
-    use arbitre_workflow::action::GITHUB_WORKFLOWS_DIR;
-
     use super::*;
 
     #[test]

@@ -15,7 +15,7 @@ use super::untrusted::code::{
 use super::untrusted::conditions::{
     background_done_before, condition_is_guard, flatten_steps_group, go_space, runs_in_background,
 };
-use super::untrusted::siblings::SiblingWorkflows;
+use super::untrusted::siblings::{SiblingWorkflows, runs_on_github};
 use super::untrusted::{rule_enabled, upstream_workflows_trusted};
 use crate::pass::{Pass, VisitResult};
 use crate::rule::{ActionScope, Rule, RuleBase, RuleFactory};
@@ -32,6 +32,8 @@ use crate::support::run_context::analyze_run;
 pub struct RuleUntrustedArtifact {
     base: RuleBase,
     siblings: SiblingWorkflows,
+    /// GitHub runs the file, so it waits only for workflows of GitHub.
+    on_github: bool,
     active: bool,
     /// Whether the environment of a job holds it back, with the online checks (see `EnvironmentGates`).
     gates: Option<EnvironmentGates>,
@@ -66,6 +68,7 @@ impl RuleUntrustedArtifact {
                 "Checks that artifacts of the triggering run are validated before they are used",
             ),
             siblings: SiblingWorkflows::new(project_root, workflow_dirs),
+            on_github: false,
             active: false,
             gates: None,
             wf_defaults: None,
@@ -81,7 +84,7 @@ impl Pass for RuleUntrustedArtifact {
             return Ok(());
         }
         for e in webhook_events(n, &["workflow_run"]) {
-            if !upstream_workflows_trusted(&self.siblings, e) {
+            if !upstream_workflows_trusted(&self.siblings, self.on_github, e) {
                 self.active = true;
             }
         }
@@ -762,6 +765,7 @@ pub static FACTORY: RuleFactory = RuleFactory {
     action_except: &[],
     new: |env| {
         let mut r = RuleUntrustedArtifact::new(env.project_root, env.workflow_dirs());
+        r.on_github = runs_on_github(env.project_root, env.path, env.cwd);
         r.gates = EnvironmentGates::new(env, env.rule_debug());
         vec![Box::new(r)]
     },

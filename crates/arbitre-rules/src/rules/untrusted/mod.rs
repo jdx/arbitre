@@ -18,8 +18,8 @@ use siblings::{SiblingWorkflows, UPSTREAM_PR_ONLY, UPSTREAM_TRUSTED, UpstreamFac
 
 /// `privilegedEvents`: which of the events the workflow handles run with privileges for input that someone else
 /// controls. A `workflow_run` event is not one when the workflows it waits for can only be started by people with
-/// write access.
-pub fn privileged_events(w: &Workflow, sib: &SiblingWorkflows) -> Vec<String> {
+/// write access. `on_github` tells that GitHub runs the workflow (see `siblings::runs_on_github`).
+pub fn privileged_events(w: &Workflow, sib: &SiblingWorkflows, on_github: bool) -> Vec<String> {
     let mut ret = Vec::new();
     for event in PRIVILEGED_TRIGGERS {
         match event {
@@ -30,7 +30,9 @@ pub fn privileged_events(w: &Workflow, sib: &SiblingWorkflows) -> Vec<String> {
                 }
             }
             "workflow_run"
-                if webhook_events(w, &[event]).into_iter().any(|we| !upstream_workflows_trusted(sib, we)) =>
+                if webhook_events(w, &[event])
+                    .into_iter()
+                    .any(|we| !upstream_workflows_trusted(sib, on_github, we)) =>
             {
                 ret.push(event.to_string());
             }
@@ -43,22 +45,22 @@ pub fn privileged_events(w: &Workflow, sib: &SiblingWorkflows) -> Vec<String> {
 /// `upstreamWorkflowsTrusted`: every workflow that the `workflow_run` event waits for is in the project and is
 /// started only by events that people with write access cause. It is false when it cannot tell: no project, a
 /// pattern or an expression as a name, or a workflow that is missing.
-pub fn upstream_workflows_trusted(sib: &SiblingWorkflows, we: &WebhookEvent) -> bool {
-    upstream_workflows_are(sib, we, UPSTREAM_TRUSTED)
+pub fn upstream_workflows_trusted(sib: &SiblingWorkflows, on_github: bool, we: &WebhookEvent) -> bool {
+    upstream_workflows_are(sib, on_github, we, UPSTREAM_TRUSTED)
 }
 
 /// `upstreamWorkflowsPROnly`: every workflow that the `workflow_run` event waits for is in the project and is started
 /// only by pull request events, so the run that triggers this workflow is always one of a pull request.
-pub fn upstream_workflows_pr_only(sib: &SiblingWorkflows, we: &WebhookEvent) -> bool {
-    upstream_workflows_are(sib, we, UPSTREAM_PR_ONLY)
+pub fn upstream_workflows_pr_only(sib: &SiblingWorkflows, on_github: bool, we: &WebhookEvent) -> bool {
+    upstream_workflows_are(sib, on_github, we, UPSTREAM_PR_ONLY)
 }
 
-fn upstream_workflows_are(sib: &SiblingWorkflows, we: &WebhookEvent, want: UpstreamFacts) -> bool {
+fn upstream_workflows_are(sib: &SiblingWorkflows, on_github: bool, we: &WebhookEvent, want: UpstreamFacts) -> bool {
     let names = we.workflows.as_deref().unwrap_or_default();
     if sib.root().is_none() || names.is_empty() {
         return false;
     }
-    let Some(by_name) = sib.parsed() else { return false };
+    let Some(by_name) = sib.parsed(on_github) else { return false };
     for n in names {
         if n.contains_expression() || n.value.contains(['*', '?', '[', ']', '!', '+']) {
             return false;

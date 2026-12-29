@@ -433,10 +433,9 @@ fn checks_page_skips_no_output() {
 fn cli_options() -> Vec<(String, Option<char>)> {
     Cli::spec()
         .root
-        .flags
-        .iter()
-        .filter(|f| !f.hide)
-        .map(|f| (f.flag.longs[0].to_string(), f.flag.shorts.first().map(|c| *c as char)))
+        .flags()
+        .filter(|f| !f.hide())
+        .map(|f| (f.flag().longs().first().unwrap().to_string(), f.flag().shorts().first().map(|c| *c as char)))
         .collect()
 }
 

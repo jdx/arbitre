@@ -52,7 +52,7 @@ tiny_http = "0.12"
 unicode-general-category = "1"
 unicode-segmentation = "1"
 # The command line: its parser, help, completion scripts and the spec arbitre.usage.kdl (https://usage.jdx.dev)
-usage-rs = { version = "7.6.0", features = ["diagnostics", "completions"] }
+usage-rs = { version = "8", features = ["diagnostics", "completions"] }
 # The WebAssembly playground (crates/arbitre-wasm). wasm-bindgen is pinned: the wasm-bindgen command that writes
 # the JavaScript glue (the docs:wasm task of mise.toml) must have the same version.
 wasm-bindgen = "=0.2.130"

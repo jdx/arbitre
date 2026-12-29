@@ -797,7 +797,7 @@ pub fn legacy_error(args: &[String]) -> Option<String> {
         Some("update") => cmd.subcommands.iter().copied().find(|c| c.name == "update").unwrap_or(cmd),
         _ => cmd,
     };
-    let takes_separate_value = |f: &usage_rs::Flag<'_>| f.takes_value && !f.require_equals;
+    let takes_separate_value = |f: usage_rs::FlagRef<'_>| f.takes_value() && !f.require_equals();
     let mut i = 0;
     while i < args.len() {
         let a = &args[i];
@@ -809,7 +809,7 @@ pub fn legacy_error(args: &[String]) -> Option<String> {
             continue;
         }
         if let Some(rest) = a.strip_prefix("--") {
-            if !rest.contains('=') && cmd.flags.iter().any(|f| f.longs.contains(&rest) && takes_separate_value(f)) {
+            if !rest.contains('=') && cmd.flags().any(|f| f.longs().contains(rest) && takes_separate_value(f)) {
                 i += 1; // the next argument is its value, whatever it looks like
             }
             continue;
@@ -822,8 +822,8 @@ pub fn legacy_error(args: &[String]) -> Option<String> {
             ));
         }
         for (j, c) in a.bytes().enumerate().skip(1) {
-            let Some(f) = cmd.flags.iter().find(|f| f.shorts.contains(&c)) else { continue };
-            if !f.takes_value {
+            let Some(f) = cmd.flags().find(|f| f.shorts().contains(&c)) else { continue };
+            if !f.takes_value() {
                 continue;
             }
             if j == a.len() - 1 && takes_separate_value(f) {
@@ -1102,8 +1102,8 @@ mod tests {
 
     #[test]
     fn choices_are_the_native_formats() {
-        let flag = Cli::spec().root.flags.iter().find(|f| f.flag.longs == ["format"]).unwrap();
-        assert_eq!(flag.choices, crate::format::NATIVE_FORMATS);
+        let flag = Cli::spec().root.flags().find(|f| f.flag().longs().eq(["format"])).unwrap();
+        assert_eq!(flag.choices(), crate::format::NATIVE_FORMATS);
     }
 
     #[test]

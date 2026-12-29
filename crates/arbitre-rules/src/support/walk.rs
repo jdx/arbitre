@@ -137,6 +137,7 @@ pub fn walk_step_strings(s: &Step, f: &mut StrFn<'_>) {
             for s in p.steps.iter().flatten() {
                 walk_step_strings(s, f);
             }
+            walk_bool(p.fail_fast.as_ref(), f);
         }
         None => {}
     }
@@ -144,6 +145,12 @@ pub fn walk_step_strings(s: &Step, f: &mut StrFn<'_>) {
     walk_bool(s.continue_on_error.as_ref(), f);
     walk_float(s.timeout_minutes.as_ref(), f);
     walk_bool(s.background.as_ref(), f);
+    if let Some(r) = &s.retry {
+        walk_int(r.retries.as_ref(), f);
+        opt(&r.backoff, f);
+        walk_float(r.delay_seconds.as_ref(), f);
+        walk_float(r.max_delay_seconds.as_ref(), f);
+    }
 }
 
 fn opt(s: &Option<Str>, f: &mut StrFn<'_>) {

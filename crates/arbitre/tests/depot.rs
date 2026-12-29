@@ -221,3 +221,119 @@ fn the_lock_file_does_not_pin_an_action_which_depot_runs() {
     files.push((".depot/workflows/cd.yml", &depot));
     assert_eq!(unpinned(&files), 1);
 }
+
+/// A workflow with the steps, which start at line 8.
+fn steps(steps: &str) -> String {
+    format!(
+        "on: push\npermissions: {{}}\njobs:\n  test:\n    runs-on: depot-ubuntu-24.04\n    timeout-minutes: 10\n    steps:\n{steps}"
+    )
+}
+
+/// The findings of the steps in a workflow at the path, as `line:column: id: message`.
+fn lint_steps(path: &str, text: &str) -> Vec<String> {
+    let text = steps(text);
+    let d = repo(&[(".github/arbitre.yaml", DEPOT), (path, &text)]);
+    let errs = linter(&d, None).lint_repository("").unwrap();
+    errs.iter().map(|e| format!("{}:{}: {}: {}", e.line, e.column, e.id, e.message)).collect()
+}
+
+const WF: &str = ".depot/workflows/ci.yml";
+
+/// The steps of the example in https://github.com/jdx/arbitre/discussions/493
+const EXAMPLE: &str = "      - fail-fast: false
+        parallel:
+          - run: echo lint
+          - sequential:
+              - run: echo build
+              - run: echo ${{ github.no_such_property }}
+      - run: ./flaky.sh
+        retry: 3
+";
+
+#[test]
+fn the_steps_of_a_sequence_are_checked() {
+    let got = lint_steps(WF, EXAMPLE);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert!(got[0].starts_with("13:31: undefined-property: property \"no_such_property\""), "{got:?}");
+}
+
+#[test]
+fn github_rejects_the_syntax_of_depot() {
+    let got = lint_steps(".github/workflows/ci.yml", EXAMPLE);
+    assert!(got.len() == 3 && got.iter().all(|e| e.contains("workflow-syntax")), "{got:?}");
+    let got = lint_steps(".github/workflows/ci.yml", "      - run: echo ok\n        if: depot.actor.kind == 'user'\n");
+    assert!(got.len() == 1 && got[0].contains("undefined variable \"depot\""), "{got:?}");
+}
+
+#[test]
+fn sequences_and_parallel_groups() {
+    let ok = "      - parallel:
+          - id: seq
+            sequential:
+              - run: echo a
+              - id: b
+                run: echo \"x=1\" >> \"$GITHUB_OUTPUT\"
+              - run: echo ${{ steps.b.outputs.x }}
+";
+    assert_eq!(lint_steps(WF, ok), Vec::<String>::new());
+    let got = lint_steps(WF, "      - sequential:\n          - run: echo a\n");
+    assert!(got.len() == 1 && got[0].starts_with("8:9: invalid-parallel-step: \"sequential\" step"), "{got:?}");
+    let got = lint_steps(WF, "      - parallel:\n          - parallel:\n              - run: echo a\n");
+    assert!(got.len() == 1 && got[0].contains("cannot be nested"), "{got:?}");
+    let got = lint_steps(WF, "      - parallel:\n          - sequential: []\n");
+    assert!(got.len() == 1 && got[0].contains("\"sequential\" section should not be empty"), "{got:?}");
+    let got = lint_steps(WF, "      - parallel:\n          - run: echo a\n        fail-fats: true\n");
+    assert!(got.len() == 1 && got[0].contains("expected one of \"fail-fast\", \"parallel\""), "{got:?}");
+}
+
+#[test]
+fn an_inline_ignore_covers_a_step_of_a_sequence() {
+    let text = EXAMPLE.replace(
+        "              - run: echo ${{",
+        "              # arbitre ignore=undefined-property\n              - run: echo ${{",
+    );
+    assert_eq!(lint_steps(WF, &text), Vec::<String>::new());
+}
+
+#[test]
+fn retry_of_a_run_step() {
+    let run = |retry: &str| lint_steps(WF, &format!("      - run: ./flaky.sh\n        retry: {retry}\n"));
+    for ok in [
+        "1",
+        "10",
+        "'${{ 3 }}'",
+        "{retries: 3}",
+        "{retries: 3, backoff: exponential, delay-seconds: 5, max-delay-seconds: 60}",
+        "{retries: 3, backoff: constant, delay-seconds: 0, max-delay-seconds: 0}",
+    ] {
+        assert_eq!(run(ok), Vec::<String>::new(), "{ok}");
+    }
+    for (bad, want) in [
+        ("0", "the number of retries must be between 1 and 10: 0"),
+        ("{retries: 11}", "the number of retries must be between 1 and 10: 11"),
+        ("many", "integer literal"),
+        ("[1]", "expected scalar node for integer value"),
+        ("{backoff: constant}", "\"retries\" is required"),
+        ("{retries: 3, backoff: linear}", "invalid value \"linear\" for \"backoff\""),
+        (
+            "{retries: 3, delay-seconds: 3601, max-delay-seconds: 3601}",
+            "\"delay-seconds\" of \"retry\" must be between",
+        ),
+        ("{retries: 3, delay-seconds: 10, max-delay-seconds: 5}", "must not be greater than"),
+        ("{retries: 3, delay: 10}", "unexpected key \"delay\" for \"retry\" section"),
+        ("'${{ github.nope }}'", "property \"nope\" is not defined"),
+    ] {
+        let got = run(bad);
+        assert!(!got.is_empty() && got[0].contains(want), "{bad}: {got:?}");
+    }
+    let got = lint_steps(WF, "      - uses: docker://alpine:3\n        retry: 3\n");
+    assert!(got.len() == 1 && got[0].contains("Depot CI only retries \"run\" steps"), "{got:?}");
+}
+
+#[test]
+fn the_depot_context() {
+    let run = |cond: &str| lint_steps(WF, &format!("      - run: echo ok\n        if: {cond}\n"));
+    assert_eq!(run("depot.actor.kind == 'user'"), Vec::<String>::new());
+    assert_eq!(run("depot.triggering_actor.new_property == 'x'"), Vec::<String>::new());
+    assert!(run("dpot.actor.kind == 'user'")[0].contains("undefined variable \"dpot\""));
+}

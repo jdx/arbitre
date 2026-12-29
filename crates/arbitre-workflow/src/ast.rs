@@ -447,10 +447,24 @@ pub struct ExecCancel {
     pub name: Option<Str>,
 }
 
-/// A `parallel` step, which runs a group of steps in parallel.
+/// A `parallel` step, which runs a group of steps in parallel, or a `sequential` step of Depot CI, which is an item of
+/// such a group whose steps run one after the other.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExecParallel {
     pub steps: Option<Vec<Step>>,
+    /// The step is a `sequential` one.
+    pub sequential: bool,
+    /// The `fail-fast` key of a `parallel` step of Depot CI.
+    pub fail_fast: Option<Bool>,
+}
+
+/// The `retry` section of a step of Depot CI. `retry: 3` sets only `retries`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Retry {
+    pub retries: Option<Int>,
+    pub backoff: Option<Str>,
+    pub delay_seconds: Option<Float>,
+    pub max_delay_seconds: Option<Float>,
 }
 
 /// How a step is executed (`Exec` in ast.go).
@@ -651,6 +665,8 @@ pub struct Step {
     pub timeout_minutes: Option<Float>,
     /// The step runs in the background and the job continues with the next step.
     pub background: Option<Bool>,
+    /// How often Depot CI runs the step again when it fails.
+    pub retry: Option<Retry>,
     pub pos: Pos,
     /// The position of the `timeout-minutes` key.
     pub(crate) timeout_key: Option<Pos>,

@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
 use crate::git::git_command;
+use crate::{parse, parse_action};
 
 /// A temporary directory, removed when dropped.
 pub(crate) struct TempDir(String);

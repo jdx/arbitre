@@ -15,6 +15,7 @@ use arbitre_core::gofmt::go_to_lower;
 use arbitre_workflow::action::{DEPOT_WORKFLOWS_DIR, GITHUB_WORKFLOWS_DIR};
 use arbitre_workflow::ast::{Exec, Workflow};
 use arbitre_workflow::graph::{NodeKind, local_target};
+use arbitre_workflow::parse::{Syntax, parse_with};
 use arbitre_yaml::Kind;
 
 use super::conditions::trusted_upstream_event;
@@ -151,7 +152,7 @@ fn yaml_ext(name: &str) -> bool {
 pub fn parse_workflow_file(path: &str) -> std::io::Result<Option<Workflow>> {
     let b = fs::read(path)?;
     let Ok(text) = arbitre_yaml::decode_first_document(&b) else { return Ok(None) };
-    Ok(arbitre_workflow::parse(&text).0)
+    Ok(parse_with(&text, Syntax::Depot).0)
 }
 
 /// `readWorkflowNames`: the names of the workflows in the directory: their `name:`, or the path of the file

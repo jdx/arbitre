@@ -16,6 +16,7 @@ use arbitre_core::{Error, Fix, NoFix};
 use arbitre_workflow::action::GITHUB_WORKFLOWS_DIR;
 use arbitre_workflow::ast::Pos;
 use arbitre_workflow::graph::CallGraph;
+use arbitre_workflow::parse::Syntax;
 
 use crate::pass::{DebugLog, Pass};
 use crate::support::action_metadata::LocalActionsCache;
@@ -183,6 +184,8 @@ pub struct RuleEnv<'a> {
     pub graph: Option<&'a CallGraph>,
     /// The configuration of the file; `None` behaves as the default configuration.
     pub config: Option<Arc<Config>>,
+    /// The syntax the file was parsed with.
+    pub syntax: Syntax,
     /// The working directory of the linter.
     pub cwd: &'a str,
     /// `LinterOptions.Now`; `None` is the clock.
@@ -241,6 +244,7 @@ impl<'a> RuleEnv<'a> {
             path,
             src,
             action: false,
+            syntax: Syntax::GitHub,
             project_root: None,
             graph: None,
             config: None,

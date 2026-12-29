@@ -14,6 +14,7 @@ use arbitre_rules::rules::required_checks::{CheckWorkflowFiles, analyze_required
 use arbitre_rules::rules::unreachable_required_check::{ID, declared_at};
 use arbitre_workflow::ast::Workflow;
 use arbitre_workflow::graph::project_workflow_files;
+use arbitre_workflow::parse::Syntax;
 
 use super::Linter;
 use super::ignores::append_file_errors;
@@ -53,7 +54,7 @@ fn read_check_workflows(root: &str, dirs: &[&str]) -> CheckWorkflowFiles {
         let Some(rel) = gopath::rel_slash(root, &f) else { continue };
         let Ok(src) = std::fs::read(&f) else { continue };
         let Ok(text) = arbitre_yaml::decode_first_document(&src) else { continue };
-        if let (Some(w), _) = arbitre_workflow::parse(&text) {
+        if let (Some(w), _) = arbitre_workflow::parse::parse_with(&text, Syntax::Depot) {
             ws.insert(rel, Arc::new(w));
         }
     }

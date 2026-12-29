@@ -342,6 +342,15 @@ impl<'w> Sites<'w, '_> {
         self.bool(jo, s.continue_on_error.as_ref());
         self.float(jo, s.timeout_minutes.as_ref());
         self.bool(jo, s.background.as_ref());
+        if let Some(r) = &s.retry {
+            self.int(jo, r.retries.as_ref());
+            self.emit(jo, r.backoff.as_ref(), false);
+            self.float(jo, r.delay_seconds.as_ref());
+            self.float(jo, r.max_delay_seconds.as_ref());
+        }
+        if let Some(Exec::Parallel(p)) = &s.exec {
+            self.bool(jo, p.fail_fast.as_ref());
+        }
         match &s.exec {
             Some(Exec::Run(e)) => {
                 self.emit(jo, e.run.as_ref(), false);

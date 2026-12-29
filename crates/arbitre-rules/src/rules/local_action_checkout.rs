@@ -66,7 +66,7 @@ impl RuleLocalActionCheckout {
 
     /// `checkStep`: checks the step and returns whether it checks out the repository. `checked_out` is whether the
     /// repository was checked out before the step starts. The steps of a `parallel` group see the state at the
-    /// start of the group.
+    /// start of the group, and the ones of a `sequential` step also what the steps before them did.
     fn check_step(&mut self, n: &Step, checked_out: bool) -> bool {
         match &n.exec {
             Some(Exec::Run(e)) => e.run.as_ref().is_some_and(|r| CHECKOUT_COMMAND_RE.is_match(&r.value)),
@@ -99,7 +99,7 @@ impl RuleLocalActionCheckout {
                 let mut any = false;
                 for c in e.steps.iter().flatten() {
                     self.handled.insert(c as *const Step as usize);
-                    if self.check_step(c, checked_out) {
+                    if self.check_step(c, checked_out || (e.sequential && any)) {
                         any = true;
                     }
                 }

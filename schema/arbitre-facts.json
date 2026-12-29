@@ -628,7 +628,8 @@
           "enum": [
             "run",
             "action",
-            "parallel"
+            "parallel",
+            "sequential"
           ],
           "type": "string"
         },

@@ -37,11 +37,14 @@ use arbitre_core::gofmt::go_quote;
 use arbitre_core::time::Instant;
 use arbitre_core::{Error, Severity, error};
 use arbitre_rules::external::{ConcurrentProcess, ExternalEnv, ExternalTools};
+use arbitre_rules::rules::unreachable_required_check::check_workflow_rel;
 use arbitre_rules::support::action_metadata::{LocalActionsCache, LocalActionsCacheFactory};
 use arbitre_rules::support::reusable_workflow::{LocalReusableWorkflowCache, LocalReusableWorkflowCacheFactory};
 use arbitre_rules::{DebugLog, Rule, RuleEnv, Visitor, new_builtin_rules, ported_rule_ids};
+use arbitre_workflow::action::GITHUB_WORKFLOWS_DIR;
 use arbitre_workflow::ast::Workflow;
 use arbitre_workflow::graph::{CallGraph, project_workflow_files};
+use arbitre_workflow::parse::Syntax;
 
 pub use baseline::WriteBaselineResult;
 use baseline::{LinterBaseline, SharedBaseline};
@@ -556,6 +559,15 @@ impl Linter {
     /// The directories of the workflows of the project (`Config::workflow_dirs`).
     fn workflow_dirs(&self, p: &Project) -> &'static [&'static str] {
         or_default(&self.source_config_for(Some(p))).workflow_dirs()
+    }
+
+    /// The syntax of the workflow or action at the path. On Depot, GitHub still runs the workflows of
+    /// `.github/workflows`; the actions are used by both.
+    pub(crate) fn syntax_of(&self, path: &str, project: Option<&Arc<Project>>, cfg: &Cfg) -> Syntax {
+        let on_github = project.is_some_and(|p| {
+            check_workflow_rel(p.root_dir(), &self.abs_file_path(path), &[GITHUB_WORKFLOWS_DIR]).is_some()
+        });
+        if or_default(cfg).is_depot() && !on_github { Syntax::Depot } else { Syntax::GitHub }
     }
 
     /// The workflow files of the project. A directory which does not exist has none: a repository with only actions
@@ -1207,12 +1219,13 @@ impl Linter {
         }
 
         let is_action = self.is_action_file(path);
+        let syntax = self.syntax_of(path, project, &cfg);
         let (mut w, mut all): (Option<Workflow>, Vec<Error>) = match arbitre_yaml::decode_first_document(content) {
             Ok(text) => {
                 if is_action {
-                    arbitre_workflow::parse_action(&text)
+                    arbitre_workflow::action::parse_action_with(&text, syntax)
                 } else {
-                    arbitre_workflow::parse(&text)
+                    arbitre_workflow::parse::parse_with(&text, syntax)
                 }
             }
             Err(e) => (
@@ -1262,6 +1275,7 @@ impl Linter {
             env.online = sess;
             env.debug = dbg.clone();
             env.action = is_action;
+            env.syntax = syntax;
             env.project_root = project.map(|p| p.root_dir());
             env.graph = graph_ref;
             env.local_actions = caches.actions.clone();
@@ -1293,12 +1307,8 @@ impl Linter {
                     || c.rule_enabled(arbitre_rules::rules::skipped_required_check::ID))
             {
                 env.check_workflows = Some(self.check_workflows_of(p));
-                env.check_rel = arbitre_rules::rules::unreachable_required_check::check_workflow_rel(
-                    p.root_dir(),
-                    &self.abs_file_path(path),
-                    env.workflow_dirs(),
-                )
-                .unwrap_or_default();
+                env.check_rel = check_workflow_rel(p.root_dir(), &self.abs_file_path(path), env.workflow_dirs())
+                    .unwrap_or_default();
                 self.track_required_checks(
                     c,
                     p,

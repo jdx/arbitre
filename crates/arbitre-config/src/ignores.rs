@@ -782,7 +782,7 @@ fn add_steps(
         let (end, dead) = (sr.end, sr.dead);
         out.push(sr);
         if let Some(Exec::Parallel(g)) = &step.exec
-            && parent.is_none()
+            && (parent.is_none() || g.sequential)
             && let Some(children) = &g.steps
         {
             let me = out.len() - 1;

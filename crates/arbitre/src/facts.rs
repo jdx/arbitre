@@ -20,6 +20,7 @@ use arbitre_workflow::ast::{
     Concurrency, Event, Exec, Input, Job, Permissions, Pos, Step, Str, WebhookEventFilter, is_expr_assigned, walk_steps,
 };
 use arbitre_workflow::graph::{CallGraph, GraphNode};
+use arbitre_workflow::parse::Syntax;
 use indexmap::IndexMap;
 use regex::Regex;
 
@@ -280,6 +281,7 @@ fn step_facts(steps: Option<&Vec<Step>>) -> Vec<StepFacts> {
                 f.inputs = input_facts(e.inputs.as_ref());
                 f.inputs_dynamic = e.inputs_unknown();
             }
+            Some(Exec::Parallel(e)) if e.sequential => f.kind = "sequential".to_string(),
             Some(Exec::Parallel(_)) => f.kind = "parallel".to_string(),
             _ => {}
         }
@@ -369,10 +371,16 @@ fn called_by_facts(g: &CallGraph, rel: &str) -> CalledByFacts {
 }
 
 /// `workflowFacts`.
-fn workflow_facts(path: &str, src: &[u8], graph: Option<&CallGraph>, calls: &mut Vec<CallFacts>) -> WorkflowFacts {
+fn workflow_facts(
+    path: &str,
+    src: &[u8],
+    syntax: Syntax,
+    graph: Option<&CallGraph>,
+    calls: &mut Vec<CallFacts>,
+) -> WorkflowFacts {
     let mut f = WorkflowFacts { path: path.to_string(), ..Default::default() };
     let Ok(text) = arbitre_yaml::decode_first_document(src) else { return f };
-    let (Some(w), errs) = arbitre_workflow::parse(&text) else { return f };
+    let (Some(w), errs) = arbitre_workflow::parse::parse_with(&text, syntax) else { return f };
     f.parsed = true;
     f.syntax_errors = errs.len();
     f.name = string_fact(w.name.as_ref());
@@ -428,10 +436,10 @@ fn workflow_facts(path: &str, src: &[u8], graph: Option<&CallGraph>, calls: &mut
 }
 
 /// `actionFacts`.
-fn action_facts(file: &str, src: &[u8], graph: Option<&CallGraph>) -> ActionFacts {
+fn action_facts(file: &str, src: &[u8], syntax: Syntax, graph: Option<&CallGraph>) -> ActionFacts {
     let mut f = ActionFacts { path: file.to_string(), ..Default::default() };
     let Ok(text) = arbitre_yaml::decode_first_document(src) else { return f };
-    let (Some(w), errs) = arbitre_workflow::parse_action(&text) else { return f };
+    let (Some(w), errs) = arbitre_workflow::action::parse_action_with(&text, syntax) else { return f };
     let Some(a) = &w.action else { return f };
     f.parsed = true;
     f.syntax_errors = errs.len();
@@ -501,6 +509,7 @@ impl Linter {
             tool_version: crate::VERSION.to_string(),
             ..Default::default()
         };
+        let cfg = self.config_for(project.as_ref());
         for f in &files {
             if self.is_dependabot_file(f) || self.is_actions_lock_file(f) {
                 continue;
@@ -508,11 +517,12 @@ impl Linter {
             let src = gopath::read_file(f)
                 .map_err(|(_, msg)| LintError::new(format!("could not read {}: {msg}", go_quote(f))))?;
             let path = rel(f);
+            let syntax = self.syntax_of(f, project.as_ref(), &cfg);
             if self.is_action_file(f) {
-                facts.actions.push(action_facts(&path, &src, graph));
+                facts.actions.push(action_facts(&path, &src, syntax, graph));
                 continue;
             }
-            let wf = workflow_facts(&path, &src, graph, &mut facts.calls);
+            let wf = workflow_facts(&path, &src, syntax, graph, &mut facts.calls);
             facts.workflows.push(wf);
         }
         facts.workflows.sort_by(|a, b| a.path.cmp(&b.path));

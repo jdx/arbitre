@@ -13,11 +13,11 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use arbitre_core::gofmt::go_quote;
 
-use crate::action::{ACTION_FILE_NAMES, GITHUB_WORKFLOWS_DIR, is_action_path, parse_action};
+use crate::action::{ACTION_FILE_NAMES, GITHUB_WORKFLOWS_DIR, is_action_path, parse_action_with};
 use crate::ast::{Event, Exec, ExecAction, Job, Step, Workflow, walk_steps};
 use crate::git::{GRAPH_READ_TIMEOUT, git_read_command, output_until};
 use crate::gopath;
-use crate::parse::parse;
+use crate::parse::{Syntax, parse_with};
 
 /// One local workflow which (directly or through other local actions and reusable workflows) runs an action.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -480,6 +480,9 @@ pub struct CallGraph {
     memo: Mutex<Memo>,
 }
 
+// The graph reads the files in the syntax of Depot, which has everything that GitHub has: it reports no error, and a
+// file which GitHub rejects gets its findings when it is linted.
+
 /// Reads a YAML file as text, decoded like the linter and yaml.v4 decode it (UTF-8, or UTF-16 with a byte order
 /// mark). A file which does not decode is not valid YAML for the parsers of the graph either.
 fn read_text(path: &str) -> Option<String> {
@@ -496,7 +499,7 @@ fn read_action_file(root: &str, dir: &str) -> Option<(String, Option<Workflow>)>
         }
         let Ok(src) = fs::read(gopath::join(&[root, &rel])) else { continue };
         // A file that does not parse is still linted, which reports why, and has no steps to follow
-        let w = arbitre_yaml::decode_first_document(&src).ok().and_then(|s| parse_action(&s).0);
+        let w = arbitre_yaml::decode_first_document(&src).ok().and_then(|s| parse_action_with(&s, Syntax::Depot).0);
         return Some((rel, w));
     }
     None
@@ -538,7 +541,7 @@ impl CallGraph {
             // The file is in dir, so its path relative to the root is the one of dir and its name
             let rel = gopath::clean(&format!("{dir}/{}", gopath::base(&f)));
             let Some(src) = read_text(&f) else { continue };
-            let Some(w) = parse(&src).0 else { continue };
+            let Some(w) = parse_with(&src, Syntax::Depot).0 else { continue };
             g.workflow_files.insert(rel.clone(), f);
             if let Some(gr) = groups_of.and_then(|f| f(&w)) {
                 g.groups.insert(rel.clone(), Arc::new(gr));
@@ -711,7 +714,7 @@ impl CallGraph {
             self.workflow_files
                 .get(rel)
                 .and_then(|f| read_text(f))
-                .and_then(|src| parse(&src).0)
+                .and_then(|src| parse_with(&src, Syntax::Depot).0)
                 .and_then(|w| w.on)
                 .unwrap_or_default()
         })

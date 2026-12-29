@@ -6,7 +6,7 @@ use indexmap::IndexMap;
 
 use crate::ast::*;
 use crate::gopath;
-use crate::parse::{Parser, SYNTAX_CHECK_KIND};
+use crate::parse::{Parser, SYNTAX_CHECK_KIND, Syntax};
 use arbitre_core::Error;
 use arbitre_core::gofmt::{go_quote, go_to_lower};
 use arbitre_yaml::{self as yaml, Node};
@@ -24,6 +24,11 @@ pub const ACTION_FILE_NAMES: [&str; 2] = ["action.yml", "action.yaml"];
 /// input. Like `parse`, detecting one error does not stop parsing. The returned workflow is `None` only when the input
 /// is not valid YAML; the error of the YAML parser is then the only error.
 pub fn parse_action(src: &str) -> (Option<Workflow>, Vec<Error>) {
+    parse_action_with(src, Syntax::GitHub)
+}
+
+/// Parses the content of an action metadata file, like [`parse_action`], with the steps in the syntax of the system.
+pub fn parse_action_with(src: &str, syntax: Syntax) -> (Option<Workflow>, Vec<Error>) {
     let doc = match yaml::load(src) {
         Ok(d) => d,
         Err(e) => {
@@ -32,6 +37,7 @@ pub fn parse_action(src: &str) -> (Option<Workflow>, Vec<Error>) {
         }
     };
     let mut p = Parser::new(src, yaml::source_lines(src), ACTION_SYNTAX_ID);
+    p.syntax = syntax;
     let mut w = p.parse_action(&doc);
     w.comments = crate::comments::CommentIndex::new(src);
     w.source = src.to_string();

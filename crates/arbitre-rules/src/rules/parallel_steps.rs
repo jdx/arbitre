@@ -22,6 +22,8 @@ pub struct RuleParallelSteps {
     /// The steps which are direct children of a `parallel` group, by address. Their references are not checked: the
     /// error that they are not allowed there stands on its own.
     in_parallel: HashSet<usize>,
+    /// The steps which are direct children of a `sequential` step of Depot CI, by address.
+    in_sequence: HashSet<usize>,
     /// The IDs (lower-cased) of the literal `background: true` steps which no `wait` or `wait-all` step covered yet.
     pending: HashSet<String>,
 }
@@ -35,6 +37,7 @@ impl RuleParallelSteps {
             ),
             background: HashSet::new(),
             in_parallel: HashSet::new(),
+            in_sequence: HashSet::new(),
             pending: HashSet::new(),
         }
     }
@@ -99,6 +102,13 @@ impl RuleParallelSteps {
         if let Some(b) = &n.background {
             check(b.expression.as_ref(), false);
         }
+        if let Some(r) = &n.retry {
+            check(r.retries.as_ref().and_then(|i| i.expression.as_ref()), false);
+            check(r.backoff.as_ref(), false);
+            for f in [&r.delay_seconds, &r.max_delay_seconds].into_iter().flatten() {
+                check(f.expression.as_ref(), false);
+            }
+        }
         match &n.exec {
             Some(Exec::Run(e)) => {
                 check(e.run.as_ref(), false);
@@ -139,6 +149,7 @@ impl RuleParallelSteps {
                     s.pos,
                     "\"cancel\" step is not allowed inside a \"parallel\" group",
                 ),
+                Some(Exec::Parallel(e)) if e.sequential => {}
                 Some(Exec::Parallel(_)) => self.base.report_id(
                     "invalid-parallel-step",
                     s.pos,
@@ -183,6 +194,7 @@ impl Pass for RuleParallelSteps {
     fn visit_job_pre(&mut self, _n: &Job) -> VisitResult {
         self.background.clear();
         self.in_parallel.clear();
+        self.in_sequence.clear();
         self.pending.clear();
         Ok(())
     }
@@ -190,6 +202,7 @@ impl Pass for RuleParallelSteps {
     fn visit_job_post(&mut self, _n: &Job) -> VisitResult {
         self.background.clear();
         self.in_parallel.clear();
+        self.in_sequence.clear();
         self.pending.clear();
         Ok(())
     }
@@ -215,6 +228,16 @@ impl Pass for RuleParallelSteps {
                 if !inside_parallel {
                     self.check_ref(e.name.as_ref());
                 }
+            }
+            Some(Exec::Parallel(e)) if e.sequential => {
+                if !inside_parallel && !self.in_sequence.contains(&(n as *const Step as usize)) {
+                    self.base.report_id(
+                        "invalid-parallel-step",
+                        n.pos,
+                        "\"sequential\" step is only allowed inside a \"parallel\" group. the steps of a job run in sequence already",
+                    );
+                }
+                self.in_sequence.extend(e.steps.iter().flatten().map(|s| s as *const Step as usize));
             }
             Some(Exec::Parallel(e)) => self.check_parallel_children(e.steps.as_deref().unwrap_or_default()),
             _ => {}

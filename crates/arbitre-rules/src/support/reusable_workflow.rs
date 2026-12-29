@@ -18,6 +18,7 @@ use arbitre_expr::{ExprNode, ExprType, visit_expr_node};
 use arbitre_workflow::ast::{
     Permissions, Workflow, WorkflowCallEvent, WorkflowCallEventInputType, contains_expression,
 };
+use arbitre_workflow::parse::{Syntax, parse_with};
 use arbitre_workflow::uses::{UsesRef, canon_local_uses_spec, self_repository_problem};
 use arbitre_yaml::{Kind, Node};
 use indexmap::IndexMap;
@@ -395,7 +396,7 @@ impl LocalReusableWorkflowCache {
         let mut u = None;
         if let Ok(b) = std::fs::read(&file)
             && let Ok(text) = arbitre_yaml::decode_first_document(&b)
-            && let (Some(w), errs) = arbitre_workflow::parse(&text)
+            && let (Some(w), errs) = parse_with(&text, Syntax::Depot)
             && errs.is_empty()
             && w.find_workflow_call_event().is_some()
         {

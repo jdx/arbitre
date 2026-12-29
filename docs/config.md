@@ -366,6 +366,29 @@ arbitre then reads both directories:
 - Rules that look at the other workflows of the repository, such as the callers of a composite action or the jobs that report a [required check](./checks.md#check-unreachable-required-check), see the workflows of both directories.
 - [`workflow-run-names`](./rules.md#workflow-run-names) accepts what Depot does in a workflow of `.depot/workflows`: the `name:`, the file name or the path of a workflow. A workflow of `.github/workflows` still has to name one of its own directory, because GitHub does not know the others.
 
+Every file outside of `.github/workflows` also gets the additions of Depot CI to the syntax of GitHub Actions. GitHub rejects them, so in `.github/workflows` they stay an error:
+
+```yaml
+steps:
+  - fail-fast: false
+    parallel:
+      - run: npm run lint
+      - sequential:
+          - run: npm run build
+          - run: npm test
+  - run: ./flaky.sh
+    if: depot.actor.kind == 'user'
+    retry:
+      retries: 3
+      backoff: exponential
+```
+
+- [`parallel:`](https://depot.dev/docs/ci/how-to-guides/parallel-steps) takes `fail-fast:`, and its items can be `sequential:` groups. The steps in them are checked like any other. A `sequential:` outside of a `parallel:` is reported as [`invalid-parallel-step`](./rules.md#invalid-parallel-step).
+- [`retry:`](https://depot.dev/docs/ci/how-to-guides/retry-steps) is allowed on a `run:` step, as a number or a mapping, and its values are checked against the ranges that Depot accepts. Depot rejects it on a `uses:` step, and so does arbitre.
+- The [`depot` context](https://depot.dev/docs/ci/how-to-guides/manage-workflow-runs) has `actor` and `triggering_actor`, each with `kind`, `id`, `email` and `name`. Other properties of it are not reported, because Depot may add some.
+
+`arbitre run` does not know this syntax and refuses a workflow that uses it.
+
 The Actions lock file, Dependabot and `arbitre run WORKFLOW` with a bare name are about `.github/workflows` only.
 
 ### Generated files

@@ -439,6 +439,18 @@ impl ExprSemanticsChecker {
         self.env.payload = payload;
     }
 
+    /// Adds the `depot` context, which the workflows of Depot CI have.
+    /// https://depot.dev/docs/ci/how-to-guides/manage-workflow-runs
+    pub fn add_depot_context(&mut self) {
+        // The objects are not strict: Depot documents these properties and may add others
+        let actor = || {
+            let props = ["kind", "id", "email", "name"].map(|k| (k.to_string(), ExprType::String));
+            ExprType::Object(ObjectType::new(props.into()))
+        };
+        let props = ["actor", "triggering_actor"].map(|k| (k.to_string(), actor()));
+        self.set_var("depot", ExprType::Object(ObjectType::new(props.into())));
+    }
+
     /// Sets the type of the `jobs` context.
     pub fn update_jobs(&mut self, ty: ObjectType) {
         self.set_var("jobs", ExprType::Object(ty));

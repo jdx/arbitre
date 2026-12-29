@@ -33,6 +33,7 @@ use arbitre_workflow::ast::{
     WorkflowCallEventOutput, WorkflowDispatchEventInputType, go_space, is_expr_assigned,
 };
 use arbitre_workflow::comments::CommentIndex;
+use arbitre_workflow::parse::Syntax;
 use arbitre_workflow::uses::{UsesRef, canon_local_uses_spec};
 
 use crate::pass::{Pass, VisitResult};
@@ -131,6 +132,8 @@ pub struct RuleExpression {
     local_actions: Arc<LocalActionsCache>,
     local_workflows: Arc<LocalReusableWorkflowCache>,
     src: Option<SourceIndex>,
+    /// The file is one which Depot CI runs, so it has the `depot` context.
+    depot: bool,
     /// `online`: reads the outputs of actions which are not in the data set; `None` when the online checks are off.
     online: Option<Arc<OnlineSession>>,
     /// The comments of the workflow being checked (`rule.workflow.Comments`), for the version comments of the steps.
@@ -182,6 +185,7 @@ impl RuleExpression {
             local_actions: actions,
             local_workflows: workflows,
             src: src.map(SourceIndex::new),
+            depot: false,
             online: None,
             comments: None,
             in_run_script: false,
@@ -849,6 +853,9 @@ impl RuleExpression {
         if let Some(t) = &self.jobs_ty {
             c.update_jobs(t.clone());
         }
+        if self.depot {
+            c.add_depot_context();
+        }
         c.set_event_payload(self.payload.clone());
         let composite = self.in_workflow && self.composite;
         let mut dropped: Vec<&str> = Vec::new(); // the contexts which a composite action does not get here
@@ -869,6 +876,9 @@ impl RuleExpression {
                     }
                 }
                 ctx = narrowed;
+            }
+            if self.depot {
+                ctx.push("depot"); // Depot does not say where the context is not available
             }
             c.set_context_availability(&ctx);
             c.set_special_function_availability(sp);
@@ -1639,13 +1649,22 @@ impl Pass for RuleExpression {
             Some(Exec::Cancel(e)) => {
                 self.check_string(e.name.as_ref(), STEP_PARALLEL_KEY);
             }
-            Some(Exec::Parallel(_)) | None => {}
+            Some(Exec::Parallel(e)) => {
+                self.check_bool(e.fail_fast.as_ref(), "jobs.<job_id>.steps.continue-on-error");
+            }
+            None => {}
         }
 
         self.check_env(n.env.as_ref(), "jobs.<job_id>.steps.env"); // env: at step level can refer 'env' context (#158)
         self.check_bool(n.continue_on_error.as_ref(), "jobs.<job_id>.steps.continue-on-error");
         self.check_float(n.timeout_minutes.as_ref(), "jobs.<job_id>.steps.timeout-minutes");
         self.check_bool(n.background.as_ref(), STEP_PARALLEL_KEY);
+        if let Some(r) = &n.retry {
+            self.check_int(r.retries.as_ref(), "jobs.<job_id>.steps.timeout-minutes");
+            self.check_string(r.backoff.as_ref(), "jobs.<job_id>.steps.timeout-minutes");
+            self.check_float(r.delay_seconds.as_ref(), "jobs.<job_id>.steps.timeout-minutes");
+            self.check_float(r.max_delay_seconds.as_ref(), "jobs.<job_id>.steps.timeout-minutes");
+        }
 
         if let Some(id) = &n.id {
             if id.contains_expression() {
@@ -1680,6 +1699,7 @@ impl Rule for RuleExpression {
 fn new(env: &mut RuleEnv<'_>) -> Vec<Box<dyn Rule>> {
     let mut r = RuleExpression::new(env.local_actions.clone(), env.local_reusable_workflows.clone(), Some(env.src));
     r.online = env.online.clone();
+    r.depot = env.syntax == Syntax::Depot;
     vec![Box::new(r), template_injection::new_rule(env)]
 }
 

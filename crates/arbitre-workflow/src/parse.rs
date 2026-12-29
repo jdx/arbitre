@@ -22,9 +22,26 @@ pub const SYNTAX_CHECK_KIND: &str = "syntax-check";
 /// The ID of the entries of a mapping whose key is `${{ insert }}`.
 pub const INSERT_DIRECTIVE_ID: &str = "${{ insert }}";
 
+/// The system whose syntax of workflows is parsed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Syntax {
+    #[default]
+    GitHub,
+    /// The syntax of GitHub and the additions of Depot CI: the `sequential` steps and the `fail-fast` key of a
+    /// `parallel` step, and the `retry` key of a `run` step.
+    /// - https://depot.dev/docs/ci/how-to-guides/parallel-steps
+    /// - https://depot.dev/docs/ci/how-to-guides/retry-steps
+    Depot,
+}
+
 /// Parses the source of a workflow file. It returns the syntax tree and every error found. The tree is `None` when
 /// the source is not valid YAML; the error of the YAML parser is then the only error.
 pub fn parse(src: &str) -> (Option<Workflow>, Vec<Error>) {
+    parse_with(src, Syntax::GitHub)
+}
+
+/// Parses the source of a workflow file, like [`parse`], in the syntax of the system.
+pub fn parse_with(src: &str, syntax: Syntax) -> (Option<Workflow>, Vec<Error>) {
     let doc = match yaml::load(src) {
         Ok(d) => d,
         Err(e) => {
@@ -33,6 +50,7 @@ pub fn parse(src: &str) -> (Option<Workflow>, Vec<Error>) {
         }
     };
     let mut p = Parser::new(src, yaml::source_lines(src), "workflow-syntax");
+    p.syntax = syntax;
     let mut w = p.parse(&doc);
     w.comments = CommentIndex::new(src);
     w.source = src.to_string();
@@ -83,6 +101,7 @@ pub struct Parser<'a> {
     /// The ID of the syntax errors: "workflow-syntax", or "action-syntax" for the metadata of an action (`syntaxID`
     /// in parse.go).
     syntax_id: &'static str,
+    pub(crate) syntax: Syntax,
     /// Lets the strings map their offsets to positions (`scalars`).
     scalars: Arc<ScalarSource>,
 }
@@ -90,7 +109,13 @@ pub struct Parser<'a> {
 impl<'a> Parser<'a> {
     /// `newParser`: `src` is the source whose lines are `lines`.
     pub fn new(src: &str, lines: Vec<&'a str>, syntax_id: &'static str) -> Parser<'a> {
-        Parser { errors: Vec::new(), lines, syntax_id, scalars: Arc::new(ScalarSource::new(src)) }
+        Parser {
+            errors: Vec::new(),
+            lines,
+            syntax_id,
+            syntax: Syntax::GitHub,
+            scalars: Arc::new(ScalarSource::new(src)),
+        }
     }
 
     pub fn error(&mut self, n: &Node, m: impl Into<String>) {
@@ -1243,6 +1268,10 @@ impl<'a> Parser<'a> {
                     });
                 }
                 "id" | "if" | "name" | "env" | "continue-on-error" | "timeout-minutes" | "background" => {}
+                "retry" if self.syntax == Syntax::Depot => self.error_at(
+                    e.key.pos,
+                    "\"retry\" is not available for a step which runs an action with \"uses\". Depot CI only retries \"run\" steps",
+                ),
                 _ => self.unexpected_key(
                     &e.key,
                     "step to execute action",
@@ -1286,10 +1315,9 @@ impl<'a> Parser<'a> {
                 "shell" => ret.shell = Some(self.parse_string(&e.val, false)),
                 "working-directory" => ret.working_directory = Some(self.parse_string(&e.val, false)),
                 "id" | "if" | "name" | "env" | "continue-on-error" | "timeout-minutes" | "background" => {}
-                _ => self.unexpected_key(
-                    &e.key,
-                    "step to run shell command",
-                    &[
+                "retry" if self.syntax == Syntax::Depot => {}
+                _ => {
+                    let mut keys = vec![
                         "id",
                         "if",
                         "name",
@@ -1300,8 +1328,12 @@ impl<'a> Parser<'a> {
                         "run",
                         "shell",
                         "working-directory",
-                    ],
-                ),
+                    ];
+                    if self.syntax == Syntax::Depot {
+                        keys.push("retry");
+                    }
+                    self.unexpected_key(&e.key, "step to run shell command", &keys);
+                }
             }
         }
 
@@ -1387,13 +1419,97 @@ impl<'a> Parser<'a> {
         for e in entries {
             match e.id.as_str() {
                 "parallel" => ret.steps = self.parse_steps("parallel", &e.val),
+                "fail-fast" if self.syntax == Syntax::Depot => ret.fail_fast = self.parse_bool(&e.val),
                 // GitHub refuses the workflow when any other key ('id', 'if', 'name', 'env', 'continue-on-error',
                 // 'timeout-minutes') is set on a 'parallel' step.
-                _ => self.unexpected_key(&e.key, "step to run steps in parallel", &["parallel"]),
+                _ => {
+                    let keys: &[&str] =
+                        if self.syntax == Syntax::Depot { &["fail-fast", "parallel"] } else { &["parallel"] };
+                    self.unexpected_key(&e.key, "step to run steps in parallel", keys);
+                }
             }
         }
 
         ret
+    }
+
+    /// Parses a 'sequential' step of Depot CI, which runs its steps one after the other beside the other steps of a
+    /// 'parallel' step.
+    fn parse_step_exec_sequential(&mut self, entries: &[Entry]) -> ExecParallel {
+        let mut ret = ExecParallel { sequential: true, ..Default::default() };
+
+        for e in entries {
+            match e.id.as_str() {
+                "sequential" => ret.steps = self.parse_steps("sequential", &e.val),
+                // The documentation of Depot mentions the 'id' of a sequence and says nothing about the other keys
+                // which every step has, so they are not reported
+                "id" | "if" | "name" | "env" | "continue-on-error" | "timeout-minutes" | "background" => {}
+                _ => self.unexpected_key(&e.key, "step to run steps in sequence", &["id", "name", "sequential"]),
+            }
+        }
+
+        ret
+    }
+
+    /// Parses the 'retry' section of a step of Depot CI: the number of retries, or a mapping.
+    /// https://depot.dev/docs/ci/how-to-guides/retry-steps
+    fn parse_retry(&mut self, n: &Node) -> Retry {
+        let mut ret = Retry::default();
+        if n.kind != Kind::Mapping {
+            ret.retries = self.parse_retries(n);
+            return ret;
+        }
+        self.parse_section_mapping("retry", n, false, true, |p, e| match e.id.as_str() {
+            "retries" => ret.retries = p.parse_retries(&e.val),
+            "backoff" => {
+                let s = p.parse_string(&e.val, false);
+                if !s.value.is_empty() && !s.contains_expression() && s.value != "constant" && s.value != "exponential"
+                {
+                    let m = format!(
+                        "invalid value {} for \"backoff\" of \"retry\". available values are \"constant\" and \"exponential\"",
+                        go_quote(&s.value)
+                    );
+                    p.error(&e.val, m);
+                }
+                ret.backoff = Some(s);
+            }
+            "delay-seconds" => ret.delay_seconds = p.parse_retry_delay("delay-seconds", &e.val),
+            "max-delay-seconds" => ret.max_delay_seconds = p.parse_retry_delay("max-delay-seconds", &e.val),
+            _ => p.unexpected_key(&e.key, "retry", &["retries", "backoff", "delay-seconds", "max-delay-seconds"]),
+        });
+        if !n.content.chunks(2).any(|kv| go_to_lower(&kv[0].value) == "retries") {
+            self.error(n, "\"retries\" is required in \"retry\" section");
+        }
+        if let (Some(d), Some(max)) = (&ret.delay_seconds, &ret.max_delay_seconds)
+            && d.expression.is_none()
+            && max.expression.is_none()
+            && d.value > max.value
+        {
+            let m = format!(
+                "\"delay-seconds\" of \"retry\" must not be greater than \"max-delay-seconds\": {} > {}",
+                go_format_float(d.value),
+                go_format_float(max.value)
+            );
+            self.error_at(d.pos, m);
+        }
+        ret
+    }
+
+    fn parse_retries(&mut self, n: &Node) -> Option<Int> {
+        let i = self.parse_int(n)?;
+        if i.expression.is_none() && !(1..=10).contains(&i.value) {
+            self.error(n, format!("the number of retries must be between 1 and 10: {}", i.value));
+        }
+        Some(i)
+    }
+
+    fn parse_retry_delay(&mut self, key: &str, n: &Node) -> Option<Float> {
+        let f = self.parse_float(n)?;
+        if f.expression.is_none() && !(0.0..=3600.0).contains(&f.value) {
+            let m = format!("{} of \"retry\" must be between 0 and 3600: {}", go_quote(key), go_format_float(f.value));
+            self.error(n, m);
+        }
+        Some(f)
     }
 
     fn parse_step(&mut self, sec: &str, n: &Node) -> Step {
@@ -1406,6 +1522,7 @@ impl<'a> Parser<'a> {
             Wait,
             Cancel,
             Parallel,
+            Sequential,
         }
 
         let mut ret = Step { pos: pos_at(n), ..Default::default() };
@@ -1434,6 +1551,8 @@ impl<'a> Parser<'a> {
                 "wait" | "wait-all" => kind = StepKind::Wait,
                 "cancel" => kind = StepKind::Cancel,
                 "parallel" => kind = StepKind::Parallel,
+                "sequential" if self.syntax == Syntax::Depot => kind = StepKind::Sequential,
+                "retry" if self.syntax == Syntax::Depot => ret.retry = Some(self.parse_retry(&e.val)),
                 _ => {}
             }
         }
@@ -1446,6 +1565,7 @@ impl<'a> Parser<'a> {
             StepKind::Wait => Some(Exec::Wait(self.parse_step_exec_wait(&entries))),
             StepKind::Cancel => Some(Exec::Cancel(self.parse_step_exec_cancel(&entries))),
             StepKind::Parallel => Some(Exec::Parallel(self.parse_step_exec_parallel(&entries))),
+            StepKind::Sequential => Some(Exec::Parallel(self.parse_step_exec_sequential(&entries))),
             StepKind::Unknown => {
                 self.error(n, "step must run script with \"run\" section or run action with \"uses\" section");
                 None

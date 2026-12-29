@@ -17,9 +17,11 @@ use std::sync::{Arc, LazyLock};
 
 use arbitre_config::gopath;
 use arbitre_core::gofmt::go_to_lower;
+use arbitre_workflow::action::parse_action_with;
 use arbitre_workflow::ast::{Exec, ExecAction, Job, Step, Workflow};
 use arbitre_workflow::graph::{NodeKind, local_target};
-use arbitre_workflow::{is_action_path, parse_action};
+use arbitre_workflow::is_action_path;
+use arbitre_workflow::parse::Syntax;
 use regex::{Captures, Regex};
 
 use super::guard::{checkout_input_forks_pr, uncovered_untrusted};
@@ -533,7 +535,10 @@ impl Checker<'_> {
             }
             if let Ok(src) = std::fs::read(gopath::join(&[root, &rel])) {
                 // Decoded as the linter and yaml.v4 decode it: UTF-8, or UTF-16 with a byte order mark
-                w = arbitre_yaml::decode_first_document(&src).ok().and_then(|s| parse_action(&s).0).map(Arc::new);
+                w = arbitre_yaml::decode_first_document(&src)
+                    .ok()
+                    .and_then(|s| parse_action_with(&s, Syntax::Depot).0)
+                    .map(Arc::new);
                 break;
             }
         }

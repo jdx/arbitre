@@ -259,14 +259,17 @@ pub fn is_fixed_ref<S: AsRef<str>>(path: &[S]) -> bool {
             FIXED_GITHUB_PROPS.contains(&p(1))
         }
         "needs" => path.len() == 3 && p(2) == "result",
+        "depot" => path.len() == 3 && (p(2) == "kind" || p(2) == "id"), // who started the run, on Depot CI
         "steps" => path.len() == 3 && (p(2) == "outcome" || p(2) == "conclusion"),
         _ => false,
     }
 }
 
 /// `knownContexts`.
-pub const KNOWN_CONTEXTS: &[&str] =
-    &["github", "env", "vars", "job", "jobs", "steps", "runner", "secrets", "strategy", "matrix", "needs", "inputs"];
+pub const KNOWN_CONTEXTS: &[&str] = &[
+    "github", "env", "vars", "job", "jobs", "steps", "runner", "secrets", "strategy", "matrix", "needs", "inputs",
+    "depot",
+];
 
 pub fn is_known_context(name: &str) -> bool {
     KNOWN_CONTEXTS.contains(&name)
@@ -865,7 +868,7 @@ pub fn simple_ref_text(sp: &ExprSpan) -> Option<(Vec<String>, String)> {
     }
     match path[0].as_str() {
         "github" | "inputs" | "matrix" | "needs" | "steps" | "env" | "vars" | "runner" | "secrets" | "job"
-        | "strategy" => Some((path, text.to_string())),
+        | "strategy" | "depot" => Some((path, text.to_string())),
         _ => None,
     }
 }

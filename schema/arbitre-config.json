@@ -828,11 +828,12 @@
       ]
     },
     "platform": {
-      "description": "The system which runs the workflows: github (the default), or forgejo or gitea, which also accept `uses: https://host/owner/repo@ref` for an action. That form stays an error on github.",
+      "description": "The system which runs the workflows: github (the default), forgejo or gitea, which also accept `uses: https://host/owner/repo@ref` for an action (an error elsewhere), or depot, which also reads the workflows of .depot/workflows.",
       "enum": [
         "github",
         "forgejo",
         "gitea",
+        "depot",
         null
       ],
       "type": [

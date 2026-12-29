@@ -419,7 +419,7 @@ pub const CASES: &[(&str, &str)] = &[
     ("profile: ~\n", ""),
     (
         "platform: gitlab\n",
-        "could not parse config file {path}: invalid value \"gitlab\" for \"platform\". available values are \"github\", \"forgejo\" and \"gitea\"",
+        "could not parse config file {path}: invalid value \"gitlab\" for \"platform\". available values are \"github\", \"forgejo\", \"gitea\" and \"depot\"",
     ),
     ("platform: forgejo\n", ""),
     (

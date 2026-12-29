@@ -42,7 +42,7 @@ The first line is a comment that gives editors the [JSON Schema](#json-schema) o
 | Change the level of a rule, turn it off or set its options | `rules` | [Rule levels and options](#rule-levels-and-options) |
 | Silence rules in some files | `paths` | [Ignore findings in some files](#ignore-findings-in-some-files) |
 | Accept a finding with a reason and an expiry date, in a way that survives edits of the workflow | `ignores` | [Durable ignores](#durable-ignores) |
-| Describe your runners, variables and secrets, or a Forgejo or Gitea platform | `self-hosted-runner`, `config-variables`, `config-secrets`, `platform` | [Key reference](#key-reference) |
+| Describe your runners, variables and secrets, or a Forgejo, Gitea or Depot platform | `self-hosted-runner`, `config-variables`, `config-secrets`, `platform` | [Key reference](#key-reference) |
 | Turn on the checks that query the GitHub API | `online`, `online-options` | [Online options](#online-options) |
 | Accept the current findings and fix them step by step | `baseline` | [Baseline and fixes](#baseline-and-fixes) |
 | Share settings between repositories | `extends`, or a user-global file | [Extending config files](#extending-config-files), [Where arbitre reads the config file](#where-arbitre-reads-the-config-file) |
@@ -239,7 +239,7 @@ Every top-level key of the config file is in this table with its type, its defau
 | `required-actions` | list of mappings | empty (no check) | none | Actions that every workflow must use. See [Required actions](#required-actions). |
 | `required-checks` | list of mappings | empty (no check) | none | The checks that branch protection or a ruleset requires. See [Required checks](#required-checks). |
 | `assume-default-permissions` | `restricted` or `permissive` | unset | none | The token permissions to assume for a caller that sets none. See [Permissions](#permissions). |
-| `platform` | `github`, `forgejo` or `gitea` | `github` | none | The system that runs the workflows. See [Platform](#platform). |
+| `platform` | `github`, `forgejo`, `gitea` or `depot` | `github` | none | The system that runs the workflows. See [Platform](#platform). |
 | `generated-files` | `report`, `skip-policy` or `skip` | `skip-policy` | none | What to do with files that a tool wrote. See [Generated files](#generated-files). |
 | `shellcheck` | mapping | none | `--shellcheck-rcfile`, for `rcfile` | How shellcheck runs. See [Options for shellcheck](#options-for-shellcheck). |
 | `online` | boolean | `false` | `--online`, `--no-online`, `ARBITRE_ONLINE` | Turns on the online checks. See [Online options](#online-options). |
@@ -339,7 +339,11 @@ The key affects only callers that have no `permissions:` block anywhere. When a 
 
 ### Platform
 
-`platform` names the system that runs the workflows: `github` (the default), `forgejo` or `gitea`. arbitre treats `forgejo` and `gitea` alike. On both, a step can run an action from any host by the URL of its repository, as in `uses: https://code.forgejo.org/actions/checkout@v4` ([actionlint#698](https://github.com/rhysd/actionlint/issues/698)). On GitHub that is a malformed `uses:` and stays a finding, so the switch is off unless you set it. With `forgejo` or `gitea`, arbitre treats such a value like this:
+`platform` names the system that runs the workflows: `github` (the default), `forgejo`, `gitea` or `depot`.
+
+#### Forgejo and Gitea
+
+arbitre treats `forgejo` and `gitea` alike. On both, a step can run an action from any host by the URL of its repository, as in `uses: https://code.forgejo.org/actions/checkout@v4` ([actionlint#698](https://github.com/rhysd/actionlint/issues/698)). On GitHub that is a malformed `uses:` and stays a finding, so the switch is off unless you set it. With `forgejo` or `gitea`, arbitre treats such a value like this:
 
 - It checks the form `https://{host}/{owner}/{repo}[/{path}]@{ref}`. A value without a host, an owner, a repository or a ref is reported as `invalid-uses`.
 - It applies the pinning policy of [`unpinned-uses`](./rules.md#unpinned-uses) to `{owner}/{repo}`, whatever the host is.
@@ -347,6 +351,22 @@ The key affects only callers that have no `permissions:` block anywhere. When a 
 - It does not look the action up in the data about GitHub actions (inputs, outdated runtimes), and the online checks do not apply to it: an action at another host is another action. The other rules that read a `uses:` value (typosquats, popular actions, cache and artifact checks) do not know the value.
 
 A reusable workflow call (`jobs.<id>.uses`) is not covered.
+
+#### Depot CI
+
+[Depot CI](https://depot.dev/docs/ci/overview) runs the workflows of `.depot/workflows`, while GitHub keeps running the ones of `.github/workflows`. Set the platform in `.github/arbitre.yaml`, also in a repository that has no `.github/workflows`:
+
+```yaml
+platform: depot
+```
+
+arbitre then reads both directories:
+
+- A run without files checks the workflows of `.depot/workflows` too, and so do `arbitre update` and `--migrate-ignores`. A repository that has only `.depot/workflows` is found.
+- Rules that look at the other workflows of the repository, such as the callers of a composite action or the jobs that report a [required check](./checks.md#check-unreachable-required-check), see the workflows of both directories.
+- [`workflow-run-names`](./rules.md#workflow-run-names) accepts what Depot does in a workflow of `.depot/workflows`: the `name:`, the file name or the path of a workflow. A workflow of `.github/workflows` still has to name one of its own directory, because GitHub does not know the others.
+
+The Actions lock file, Dependabot and `arbitre run WORKFLOW` with a bare name are about `.github/workflows` only.
 
 ### Generated files
 
@@ -563,7 +583,7 @@ arbitre checks the whole config file before it lints anything. A file that canno
 | An unknown rule ID | `unknown rule ID "unpinned-use" in "rules" at line 2, column 3. did you mean "unpinned-uses"? see https://arbitre.jdx.dev/rules for all rule IDs` |
 | A level that does not exist | `yaml: construct errors: line 2: invalid severity "fatal". available values are "off", "info", "warn" and "error" at line 2, column 20` |
 | A value of the wrong type | `invalid value 1.5 for option "max" of rule "max-run-lines" in "rules": it must be a non-negative integer` |
-| A value outside the allowed set | `invalid value "bitbucket" for "platform". available values are "github", "forgejo" and "gitea"` |
+| A value outside the allowed set | `invalid value "bitbucket" for "platform". available values are "github", "forgejo", "gitea" and "depot"` |
 
 A file that the config names must exist too. The run exits with status 3 for a missing `baseline` file, a missing `shellcheck.rcfile`, and for a missing `extends` file, in any config file (see [Extending config files](#extending-config-files)). `--init-config` and `--migrate-config` exit with status 3 when they cannot do their work.
 

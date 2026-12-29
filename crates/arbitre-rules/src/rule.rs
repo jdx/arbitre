@@ -13,6 +13,7 @@ use std::time::SystemTime;
 use arbitre_config::Config;
 use arbitre_config::registry::rule_factory_order;
 use arbitre_core::{Error, Fix, NoFix};
+use arbitre_workflow::action::GITHUB_WORKFLOWS_DIR;
 use arbitre_workflow::ast::Pos;
 use arbitre_workflow::graph::CallGraph;
 
@@ -230,6 +231,11 @@ pub struct RuleEnv<'a> {
 }
 
 impl<'a> RuleEnv<'a> {
+    /// The directories of the workflows of the repository (`Config::workflow_dirs`).
+    pub fn workflow_dirs(&self) -> &'static [&'static str] {
+        self.config.as_deref().map_or(&[GITHUB_WORKFLOWS_DIR], |c| c.workflow_dirs())
+    }
+
     pub fn new(path: &'a str, src: &'a [u8], cwd: &'a str) -> RuleEnv<'a> {
         RuleEnv {
             path,

@@ -52,7 +52,7 @@ use required_checks::RequiredChecksRun;
 use crate::diagnostic::{fill_region, source_lines};
 use crate::format::{FileResult, PrintError, Printer, PrinterOptions, RunInfo};
 use crate::output::Output;
-use crate::project::{Project, Projects, is_actions_lock_path, is_dependabot_path};
+use crate::project::{DepotPlatform, Project, Projects, is_actions_lock_path, is_dependabot_path};
 
 /// `LogLevel`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Default)]
@@ -384,7 +384,10 @@ impl Linter {
             .collect();
 
         let mut l = Linter {
-            projects: Mutex::new(Projects::new()),
+            projects: Mutex::new(Projects::with_platform(DepotPlatform {
+                forced: cfg.as_ref().map(|c| c.is_depot()),
+                fallback: global.as_ref().is_some_and(|c| c.is_depot()),
+            })),
             out,
             log_out: log,
             log_level: level,
@@ -541,14 +544,44 @@ impl Linter {
     pub(crate) fn call_graph_of(&self, p: &Project) -> Arc<OnceLock<CallGraph>> {
         let cell = self.graphs.lock().unwrap().entry(p.root_dir().to_string()).or_default().clone();
         cell.get_or_init(|| {
-            CallGraph::with_groups(p.root_dir(), Some(arbitre_rules::rules::concurrency_deadlock::groups_of_workflow))
+            CallGraph::with_groups(
+                p.root_dir(),
+                self.workflow_dirs(p),
+                Some(arbitre_rules::rules::concurrency_deadlock::groups_of_workflow),
+            )
         });
         cell
     }
 
+    /// The directories of the workflows of the project (`Config::workflow_dirs`).
+    fn workflow_dirs(&self, p: &Project) -> &'static [&'static str] {
+        or_default(&self.source_config_for(Some(p))).workflow_dirs()
+    }
+
+    /// The workflow files of the project. A directory which does not exist has none: a repository with only actions
+    /// has no workflows directory.
+    fn workflow_files(&self, p: &Project) -> Result<Vec<String>, LintError> {
+        let mut files = Vec::new();
+        for dir in self.workflow_dirs(p) {
+            let dir = gopath::join(&[p.root_dir(), dir]);
+            match project_workflow_files(&dir) {
+                Ok(v) => files.extend(v),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(LintError::new(workflow_dir_error(&dir, &e))),
+            }
+        }
+        Ok(files)
+    }
+
+    /// The error of a run without files in a project which has none to check.
+    fn no_yaml_file_error(&self, p: &Project) -> String {
+        let dirs = self.workflow_dirs(p).iter().map(|d| go_quote(&gopath::join(&[p.root_dir(), d])));
+        format!("no YAML file was found in {}", dirs.collect::<Vec<_>>().join(" or "))
+    }
+
     /// The configuration of the project before --profile and --select apply: --config-file, else the one of the
     /// repository, else the user-global one.
-    fn source_config_for(&self, project: Option<&Arc<Project>>) -> Cfg {
+    fn source_config_for(&self, project: Option<&Project>) -> Cfg {
         if self.default_config.is_some() {
             self.default_config.clone()
         } else if let Some(c) = project.and_then(|p| p.config()) {
@@ -560,7 +593,7 @@ impl Linter {
 
     /// `profiledConfigFor`: the configuration of the project with the profile of --profile.
     fn profiled_config_for(&self, project: Option<&Arc<Project>>) -> Cfg {
-        let cfg = self.source_config_for(project);
+        let cfg = self.source_config_for(project.map(|p| p.as_ref()));
         let Some(profile) = self.profile else { return cfg };
         if cfg.as_ref().is_some_and(|c| c.profile == Some(profile)) {
             return cfg;
@@ -819,11 +852,7 @@ impl Linter {
                     go_quote(&self.cwd)
                 )));
             };
-            paths = match project_workflow_files(&p.workflows_dir()) {
-                Ok(v) => v,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-                Err(e) => return Err(LintError::new(workflow_dir_error(&p.workflows_dir(), &e))),
-            };
+            paths = self.workflow_files(&p)?;
             for name in arbitre_workflow::action::ACTION_FILE_NAMES {
                 let a = gopath::join(&[p.root_dir(), name]);
                 if std::fs::metadata(&a).is_ok_and(|m| !m.is_dir()) {
@@ -831,7 +860,7 @@ impl Linter {
                 }
             }
             if paths.is_empty() {
-                return Err(LintError::new(format!("no YAML file was found in {}", go_quote(&p.workflows_dir()))));
+                return Err(LintError::new(self.no_yaml_file_error(&p)));
             }
         }
         let (res, skips) = arbitre_config::zizmor::migrate_zizmor_ignore_files(&paths, &mut |p, b| {
@@ -874,12 +903,7 @@ impl Linter {
             )));
         };
         self.log(&format!("Detected project: {}", p.root_dir()));
-        let mut files = match project_workflow_files(&p.workflows_dir()) {
-            Ok(v) => v,
-            // a repository with only actions has no workflows directory
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-            Err(e) => return Err(LintError::new(workflow_dir_error(&p.workflows_dir(), &e))),
-        };
+        let mut files = self.workflow_files(&p)?;
         files.extend(p.dependabot_files());
         files.extend(p.actions_lock_files());
         let graph = self.call_graph_of(&p);
@@ -894,7 +918,7 @@ impl Linter {
         }
         files.extend(graph.get().map(|g| g.action_paths()).unwrap_or_default());
         if files.is_empty() {
-            return Err(LintError::new(format!("no YAML file was found in {}", go_quote(&p.workflows_dir()))));
+            return Err(LintError::new(self.no_yaml_file_error(&p)));
         }
         Ok((files, p))
     }
@@ -1165,7 +1189,7 @@ impl Linter {
         // Config priority: --config-file, then the configuration of the repository, then the user-global one
         let cfg = self.config_for(project);
         // Read from the source configuration: the caches of the profiled ones are keyed by address
-        if self.source_config_for(project).as_deref().is_some_and(|c| c.strict_exit) {
+        if self.source_config_for(project.map(|p| p.as_ref())).as_deref().is_some_and(|c| c.strict_exit) {
             self.strict_exit_by_config.store(true, std::sync::atomic::Ordering::Relaxed);
         }
         match &cfg {
@@ -1272,6 +1296,7 @@ impl Linter {
                 env.check_rel = arbitre_rules::rules::unreachable_required_check::check_workflow_rel(
                     p.root_dir(),
                     &self.abs_file_path(path),
+                    env.workflow_dirs(),
                 )
                 .unwrap_or_default();
                 self.track_required_checks(

@@ -46,11 +46,10 @@ struct DeclarationErrors {
 }
 
 /// `readCheckWorkflows`: the workflow files of the repository at the root which parse.
-fn read_check_workflows(root: &str) -> CheckWorkflowFiles {
+fn read_check_workflows(root: &str, dirs: &[&str]) -> CheckWorkflowFiles {
     let mut ws = CheckWorkflowFiles::new();
     // no directory, no workflows
-    let files = project_workflow_files(&gopath::join(&[root, ".github", "workflows"])).unwrap_or_default();
-    for f in files {
+    for f in dirs.iter().flat_map(|d| project_workflow_files(&gopath::join(&[root, d])).unwrap_or_default()) {
         let Some(rel) = gopath::rel_slash(root, &f) else { continue };
         let Ok(src) = std::fs::read(&f) else { continue };
         let Ok(text) = arbitre_yaml::decode_first_document(&src) else { continue };
@@ -66,7 +65,7 @@ impl Linter {
     pub(crate) fn check_workflows_of(&self, p: &Project) -> Arc<CheckWorkflowFiles> {
         let cell: Arc<OnceLock<Arc<CheckWorkflowFiles>>> =
             self.check_workflows.lock().unwrap().entry(p.root_dir().to_string()).or_default().clone();
-        cell.get_or_init(|| Arc::new(read_check_workflows(p.root_dir()))).clone()
+        cell.get_or_init(|| Arc::new(read_check_workflows(p.root_dir(), self.workflow_dirs(p)))).clone()
     }
 
     /// `trackRequiredChecks`: the file is linted with a configuration which declares required checks. `rel` and `w`
@@ -126,7 +125,8 @@ impl Linter {
                 let mut sev = level;
                 let msg = if v.unresolved {
                     let mut msg = format!(
-                        "no job of the workflows in .github/workflows reports the required check {}, so GitHub waits for it forever. a check is named by the \"name:\" of its job (or its ID), with the values of a matrix job in parentheses, or \"caller / callee\" for a job of a reusable workflow",
+                        "no job of the workflows in {} reports the required check {}, so GitHub waits for it forever. a check is named by the \"name:\" of its job (or its ID), with the values of a matrix job in parentheses, or \"caller / callee\" for a job of a reusable workflow",
+                        self.workflow_dirs(&run.project).join(" and "),
                         go_quote(&rc.name)
                     );
                     if !v.suggestions.is_empty() {
@@ -228,7 +228,7 @@ mod tests {
             "on: workflow_call\njobs:\n  a:\n    runs-on: x\n    steps:\n      - run: x\n",
         )
         .unwrap();
-        let ws = read_check_workflows(&root.to_string_lossy());
+        let ws = read_check_workflows(&root.to_string_lossy(), &[".github/workflows"]);
         assert_eq!(ws.keys().collect::<Vec<_>>(), [".github/workflows/ci.yml", ".github/workflows/r.yml"]);
         std::fs::remove_dir_all(&root).unwrap();
     }

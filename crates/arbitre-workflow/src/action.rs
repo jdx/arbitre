@@ -282,9 +282,9 @@ impl Parser<'_> {
 }
 
 /// Whether the path is the metadata file of an action (`IsActionPath`): a file named action.yml or action.yaml that
-/// is not directly in ".github/workflows" (where every YAML file is a workflow). GitHub loads only the files directly
-/// in that directory as workflows, so the file of a subdirectory is the action which a `uses:
-/// ./.github/workflows/dir` refers to.
+/// is not directly in ".github/workflows" (where every YAML file is a workflow) or in ".depot/workflows" (the same for
+/// Depot CI). GitHub loads only the files directly in that directory as workflows, so the file of a subdirectory is the
+/// action which a `uses: ./.github/workflows/dir` refers to.
 pub fn is_action_path(p: &str) -> bool {
     let p = p.replace('\\', "/");
     if !ACTION_FILE_NAMES.contains(&gopath::base(&p).as_str()) {
@@ -293,11 +293,16 @@ pub fn is_action_path(p: &str) -> bool {
     !is_workflows_dir(&gopath::dir(&p))
 }
 
-/// Whether the slash-separated directory is ".github/workflows" (`isWorkflowsDir`).
+/// The directory of the workflows which GitHub runs, relative to the root of the repository.
+pub const GITHUB_WORKFLOWS_DIR: &str = ".github/workflows";
+/// The directory of the workflows which Depot CI runs, relative to the root of the repository.
+pub const DEPOT_WORKFLOWS_DIR: &str = ".depot/workflows";
+
+/// Whether the slash-separated directory is ".github/workflows" (`isWorkflowsDir`) or ".depot/workflows".
 pub fn is_workflows_dir(dir: &str) -> bool {
     let parts: Vec<&str> = dir.split('/').collect();
     let n = parts.len();
-    n >= 2 && parts[n - 2] == ".github" && parts[n - 1] == "workflows"
+    n >= 2 && matches!(parts[n - 2], ".github" | ".depot") && parts[n - 1] == "workflows"
 }
 
 #[cfg(test)]

@@ -8,8 +8,8 @@ use arbitre_core::NoFixCode;
 
 use crate::config::{
     ASSUME_DEFAULT_PERMISSIONS_PERMISSIVE, ASSUME_DEFAULT_PERMISSIONS_RESTRICTED, CONFIG_SCHEMA_URL,
-    GENERATED_FILES_REPORT, GENERATED_FILES_SKIP, GENERATED_FILES_SKIP_POLICY, PLATFORM_FORGEJO, PLATFORM_GITEA,
-    PLATFORM_GITHUB, RUNNER_PROVIDER_NAMES,
+    GENERATED_FILES_REPORT, GENERATED_FILES_SKIP, GENERATED_FILES_SKIP_POLICY, PLATFORM_DEPOT, PLATFORM_FORGEJO,
+    PLATFORM_GITEA, PLATFORM_GITHUB, RUNNER_PROVIDER_NAMES,
 };
 use crate::gojson::{self, Json};
 use crate::goregex::quote_meta;
@@ -650,8 +650,8 @@ fn config_schema_object() -> Obj {
         (
             "platform",
             j(s_enum(
-                "The system which runs the workflows: github (the default), or forgejo or gitea, which also accept `uses: https://host/owner/repo@ref` for an action. That form stays an error on github.",
-                &[PLATFORM_GITHUB, PLATFORM_FORGEJO, PLATFORM_GITEA],
+                "The system which runs the workflows: github (the default), forgejo or gitea, which also accept `uses: https://host/owner/repo@ref` for an action (an error elsewhere), or depot, which also reads the workflows of .depot/workflows.",
+                &[PLATFORM_GITHUB, PLATFORM_FORGEJO, PLATFORM_GITEA, PLATFORM_DEPOT],
             )),
         ),
         (

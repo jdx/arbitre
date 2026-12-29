@@ -65,7 +65,7 @@ With no operand arbitre checks the repository. With operands it checks exactly t
 
 ### Repository mode
 
-The repository is the nearest directory, from the working directory upward, that has a `.git` (a directory, or a file in a worktree or a submodule) or a `.jj` (a [Jujutsu](https://jj-vcs.github.io/jj/) workspace) and also has a `.github/workflows` directory, a `.github/actions` directory, or an `action.yml` or `action.yaml` at its root.
+The repository is the nearest directory, from the working directory upward, that has a `.git` (a directory, or a file in a worktree or a submodule) or a `.jj` (a [Jujutsu](https://jj-vcs.github.io/jj/) workspace) and also has a `.github/workflows` directory, a `.github/actions` directory, a `.depot/workflows` directory (with [`platform: depot`](./config.md#platform)), or an `action.yml` or `action.yaml` at its root.
 
 | What | Where | Notes |
 | --- | --- | --- |

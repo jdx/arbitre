@@ -128,12 +128,7 @@ impl Linter {
     /// `coveredFiles`: the absolute paths which a complete run would lint in the project. Unlike v2, the Actions lock
     /// file is one of them, as in [`Linter::repository_files`].
     fn covered_files(&self, p: &Arc<Project>) -> Option<BTreeSet<String>> {
-        let files = match arbitre_workflow::graph::project_workflow_files(&p.workflows_dir()) {
-            Ok(v) => v,
-            // a repository with only actions has no workflows directory
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-            Err(_) => return None,
-        };
+        let files = self.workflow_files(p).ok()?;
         let mut all = BTreeSet::new();
         for f in files.into_iter().chain(p.dependabot_files()).chain(p.actions_lock_files()) {
             all.insert(gopath::clean(&abs_path(&f)));

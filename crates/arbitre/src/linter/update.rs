@@ -24,7 +24,7 @@ use arbitre_workflow::uses::{RefKind, UsesKind, UsesRef, is_semver_tag};
 use arbitre_yaml::{Kind, Node, NodeRef, Style};
 
 use super::pin::pin_comment_version;
-use super::{LintError, Linter, workflow_dir_error};
+use super::{LintError, Linter};
 use crate::format::FileResult;
 use crate::format::summary::count_noun;
 use crate::project::Project;
@@ -502,11 +502,7 @@ impl Linter {
             )));
         };
         self.log(&format!("Detected project: {}", p.root_dir()));
-        let mut files = match arbitre_workflow::graph::project_workflow_files(&p.workflows_dir()) {
-            Ok(v) => v,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-            Err(e) => return Err(LintError::new(workflow_dir_error(&p.workflows_dir(), &e))),
-        };
+        let mut files = self.workflow_files(&p)?;
         let graph = self.call_graph_of(&p);
         files.extend(graph.get().map(|g| g.action_paths()).unwrap_or_default());
         if files.is_empty() {

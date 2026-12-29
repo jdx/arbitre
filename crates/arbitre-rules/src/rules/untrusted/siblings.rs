@@ -12,6 +12,7 @@ use std::sync::OnceLock;
 
 use arbitre_config::gopath;
 use arbitre_core::gofmt::go_to_lower;
+use arbitre_workflow::action::DEPOT_WORKFLOWS_DIR;
 use arbitre_workflow::ast::{Exec, Workflow};
 use arbitre_workflow::graph::{NodeKind, local_target};
 use arbitre_yaml::Kind;
@@ -55,14 +56,16 @@ pub type WorkflowNames = Option<HashSet<String>>;
 #[derive(Debug, Default)]
 pub struct SiblingWorkflows {
     root: Option<String>,
+    /// The directories of the workflows, relative to the root (`Config::workflow_dirs`).
+    dirs: &'static [&'static str],
     scan: OnceLock<SiblingScan>,
     names: OnceLock<WorkflowNames>,
 }
 
 impl SiblingWorkflows {
     /// The workflows of the project in the directory, `None` when the file is in no project.
-    pub fn new(root: Option<&str>) -> SiblingWorkflows {
-        SiblingWorkflows { root: root.map(str::to_string), ..Default::default() }
+    pub fn new(root: Option<&str>, dirs: &'static [&'static str]) -> SiblingWorkflows {
+        SiblingWorkflows { root: root.map(str::to_string), dirs, ..Default::default() }
     }
 
     /// The root of the project.
@@ -71,7 +74,7 @@ impl SiblingWorkflows {
     }
 
     fn scanned(&self) -> &SiblingScan {
-        self.scan.get_or_init(|| read_siblings(self.root.as_deref()))
+        self.scan.get_or_init(|| read_siblings(self.root.as_deref(), self.dirs))
     }
 
     /// `parsed`: for the workflows of the project by their lower-cased names, whether they have events and all of
@@ -88,16 +91,30 @@ impl SiblingWorkflows {
 
     /// `names`: the names of the workflows of the project (see [`read_workflow_names`]).
     pub fn names(&self) -> &WorkflowNames {
-        self.names.get_or_init(|| match &self.root {
-            Some(root) => read_workflow_names(&workflows_dir(root), root),
-            None => None,
+        self.names.get_or_init(|| {
+            let root = self.root.as_deref()?;
+            let mut all: WorkflowNames = None;
+            for dir in existing_dirs(root, self.dirs) {
+                all.get_or_insert_default().extend(read_workflow_names(&dir, root)?);
+            }
+            all
         })
     }
 }
 
-/// `Project.WorkflowsDir`.
-pub fn workflows_dir(root: &str) -> String {
-    gopath::join(&[root, ".github", "workflows"])
+/// The directories of the workflows which the repository has. A repository on Depot may have only one of the two.
+fn existing_dirs(root: &str, dirs: &[&str]) -> impl Iterator<Item = String> {
+    dirs.iter().map(move |d| gopath::join(&[root, d])).filter(|d| fs::metadata(d).is_ok_and(|m| m.is_dir()))
+}
+
+/// The other names by which a `workflow_run` event of Depot CI finds the workflow at the path relative to the root:
+/// the name of its file and its path. GitHub knows a workflow with a `name:` by that only.
+/// https://depot.dev/docs/ci/compatibility
+fn depot_aliases(rel: &str) -> Vec<String> {
+    match rel.strip_prefix(DEPOT_WORKFLOWS_DIR).and_then(|r| r.strip_prefix('/')) {
+        Some(file) => vec![go_to_lower(file), go_to_lower(rel)],
+        None => Vec::new(),
+    }
 }
 
 /// The names of the entries of the directory, sorted as `os.ReadDir` sorts them, with whether each is a directory
@@ -155,6 +172,8 @@ pub fn read_workflow_names(dir: &str, root: &str) -> WorkflowNames {
                 break;
             }
         }
+        let rel = gopath::rel_slash(root, &p)?;
+        names.extend(depot_aliases(&rel));
         let name = match name {
             Some(n) if !n.is_empty() => {
                 if n.contains("${{") {
@@ -163,7 +182,7 @@ pub fn read_workflow_names(dir: &str, root: &str) -> WorkflowNames {
                 n
             }
             // When no name is given, GitHub uses the file path relative to the repository root
-            _ => gopath::rel_slash(root, &p)?,
+            _ => rel,
         };
         names.insert(go_to_lower(&name));
     }
@@ -172,18 +191,19 @@ pub fn read_workflow_names(dir: &str, root: &str) -> WorkflowNames {
 
 /// `readSiblings`: reads and parses the workflows of the project once, and keeps from each the calls of local
 /// workflows and actions (see `addCallRefs`) and the facts about its events (see [`SiblingWorkflows::parsed`]).
-fn read_siblings(root: Option<&str>) -> SiblingScan {
+fn read_siblings(root: Option<&str>, dirs: &[&str]) -> SiblingScan {
     let mut scan = SiblingScan::default();
     let Some(root) = root else { return scan };
-    let dir = workflows_dir(root);
-    let Some(entries) = read_dir_sorted(&dir) else { return scan };
+    let mut files = Vec::new();
+    let mut parse_ok = false; // no directory that can be read, no facts
+    for dir in existing_dirs(root, dirs) {
+        let Some(entries) = read_dir_sorted(&dir) else { return scan };
+        parse_ok = true;
+        files.extend(entries.into_iter().filter(|(n, d)| !d && yaml_ext(n)).map(|(n, _)| gopath::join(&[&dir, &n])));
+    }
     let mut by_name = HashMap::new();
-    let mut parse_ok = true; // the facts stop at the first workflow that cannot be read; the calls go on with the others
-    for (n, is_dir) in entries {
-        if is_dir || !yaml_ext(&n) {
-            continue;
-        }
-        let p = gopath::join(&[&dir, &n]);
+    // the facts stop at the first workflow that cannot be read; the calls go on with the others
+    for p in files {
         let w = match parse_workflow_file(&p) {
             Ok(Some(w)) => w,
             Ok(None) | Err(_) => {
@@ -212,7 +232,11 @@ fn read_siblings(root: Option<&str>) -> SiblingScan {
                 }
                 // workflows with the same name are all started by a `workflow_run` that waits for it: what holds
                 // for the name holds for each of them. v2 keeps the facts of the last one.
-                *by_name.entry(go_to_lower(&name)).or_insert(facts) &= facts;
+                let mut names = rel.as_deref().map(depot_aliases).unwrap_or_default();
+                names.push(go_to_lower(&name));
+                for name in names {
+                    *by_name.entry(name).or_insert(facts) &= facts;
+                }
             }
         }
         if let Some(rel) = rel {
@@ -272,6 +296,8 @@ fn sort_call_refs(refs: &mut HashMap<String, Vec<CallRef>>) {
 
 #[cfg(test)]
 mod tests {
+    use arbitre_workflow::action::GITHUB_WORKFLOWS_DIR;
+
     use super::*;
 
     #[test]
@@ -288,11 +314,11 @@ mod tests {
         )
         .unwrap();
         let root_s = root.to_string_lossy().into_owned();
-        let names = read_workflow_names(&workflows_dir(&root_s), &root_s).unwrap();
+        let names = read_workflow_names(&gopath::join(&[&root_s, GITHUB_WORKFLOWS_DIR]), &root_s).unwrap();
         let mut names: Vec<_> = names.into_iter().collect();
         names.sort();
         assert_eq!(names, [".github/workflows/build.yml", "named"]);
-        let scan = read_siblings(Some(&root_s));
+        let scan = read_siblings(Some(&root_s), &[GITHUB_WORKFLOWS_DIR]);
         let calls = &scan.refs["w:.github/workflows/named.yml"];
         assert_eq!(calls[0].file, ".github/workflows/Build.yml");
         assert_eq!(

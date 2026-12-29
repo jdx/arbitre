@@ -59,13 +59,13 @@ struct ArtifactDownload {
 
 impl RuleUntrustedArtifact {
     /// `NewRuleUntrustedArtifact`: the root of the project can be `None`.
-    pub fn new(project_root: Option<&str>) -> RuleUntrustedArtifact {
+    pub fn new(project_root: Option<&str>, workflow_dirs: &'static [&'static str]) -> RuleUntrustedArtifact {
         RuleUntrustedArtifact {
             base: RuleBase::new(
                 "untrusted-artifact",
                 "Checks that artifacts of the triggering run are validated before they are used",
             ),
-            siblings: SiblingWorkflows::new(project_root),
+            siblings: SiblingWorkflows::new(project_root, workflow_dirs),
             active: false,
             gates: None,
             wf_defaults: None,
@@ -761,7 +761,7 @@ pub static FACTORY: RuleFactory = RuleFactory {
     action: ActionScope::CallerDependent,
     action_except: &[],
     new: |env| {
-        let mut r = RuleUntrustedArtifact::new(env.project_root);
+        let mut r = RuleUntrustedArtifact::new(env.project_root, env.workflow_dirs());
         r.gates = EnvironmentGates::new(env, env.rule_debug());
         vec![Box::new(r)]
     },

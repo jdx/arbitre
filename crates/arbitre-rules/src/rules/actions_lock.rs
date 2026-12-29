@@ -15,6 +15,7 @@ use arbitre_core::{Error, NoFix, NoFixCode};
 use arbitre_dependabot::actions_lock::{
     ACTIONS_LOCK_PATH, ACTIONS_LOCK_VERSIONS, ActionsLock, LockDependency, LockState, is_lock_commit, lock_commit_hex,
 };
+use arbitre_workflow::action::DEPOT_WORKFLOWS_DIR;
 use arbitre_workflow::ast::{Exec, ExecAction, Step, Workflow, walk_steps};
 use arbitre_workflow::comments::CommentIndex;
 use arbitre_workflow::graph::{CallGraph, NodeKind, local_target};
@@ -76,13 +77,15 @@ pub struct LockScope {
 pub fn lock_scope(env: &RuleEnv<'_>) -> Option<LockScope> {
     let root = env.project_root?;
     let lock = env.actions_lock.as_ref().filter(|l| l.usable())?;
-    let keys = if env.action {
+    let mut keys = if env.action {
         env.lock_workflows.clone()
     } else {
         let p = if gopath::is_abs(env.path) { env.path.to_string() } else { gopath::join(&[env.cwd, env.path]) };
         let k = workflow_key_of(root, &gopath::abs(&p));
         if k.is_empty() { Vec::new() } else { vec![k] }
     };
+    // The lock file is GitHub's: it has nothing to say about the workflows which Depot runs
+    keys.retain(|k| !k.strip_prefix(DEPOT_WORKFLOWS_DIR).is_some_and(|r| r.starts_with('/')));
     if keys.is_empty() {
         return None;
     }

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use arbitre_config::{Config, ConfigError, gopath, load_repo_config};
-use arbitre_workflow::action::ACTION_FILE_NAMES;
+use arbitre_workflow::action::{ACTION_FILE_NAMES, DEPOT_WORKFLOWS_DIR};
 use arbitre_workflow::graph::REPOSITORY_MARKERS;
 
 /// The names of the Dependabot configuration files in `.github` (`dependabotFileNames`).
@@ -32,6 +32,22 @@ fn is_file(p: &str) -> bool {
     std::fs::metadata(p).is_ok_and(|m| !m.is_dir())
 }
 
+/// Which system runs the workflows, as far as it is known without the configuration file of the repository.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct DepotPlatform {
+    /// Whether the config file of --config-file, which replaces the one of the repository, says Depot.
+    pub forced: Option<bool>,
+    /// Whether the user-global config file, for a repository without one, says Depot.
+    pub fallback: bool,
+}
+
+impl DepotPlatform {
+    /// Whether Depot runs the workflows of the repository.
+    fn applies(self, p: &Project) -> bool {
+        self.forced.unwrap_or_else(|| p.config().map_or(self.fallback, |c| c.is_depot()))
+    }
+}
+
 /// `hasProjectContent`: the directory has workflows or actions to check.
 fn has_project_content(d: &str) -> bool {
     if [".github/workflows", ".github/actions"].iter().any(|s| is_dir(&gopath::join(&[d, s]))) {
@@ -42,16 +58,18 @@ fn has_project_content(d: &str) -> bool {
 
 /// `findProject`: the repository of the path: the nearest directory, from the path up, which is a repository (a
 /// `.git` directory or file, or the `.jj` directory of a Jujutsu workspace) with workflows, `.github/actions` or an
-/// action.yml at its root.
-pub fn find_project(path: &str) -> Result<Option<Project>, ConfigError> {
+/// action.yml at its root. A repository with only `.depot/workflows` is one when the platform is Depot.
+pub fn find_project(path: &str, depot: DepotPlatform) -> Result<Option<Project>, ConfigError> {
     let mut d = abs_path(path);
     loop {
-        if has_project_content(&d) {
-            for m in REPOSITORY_MARKERS {
-                // .git may be a file
-                if std::fs::metadata(gopath::join(&[&d, m])).is_ok() {
-                    return Project::new(&d).map(Some);
-                }
+        let content = has_project_content(&d);
+        // .git may be a file
+        if (content || is_dir(&gopath::join(&[&d, DEPOT_WORKFLOWS_DIR])))
+            && REPOSITORY_MARKERS.iter().any(|m| std::fs::metadata(gopath::join(&[&d, m])).is_ok())
+        {
+            let p = Project::new(&d)?;
+            if content || depot.applies(&p) {
+                return Ok(Some(p));
             }
         }
         let p = gopath::dir(&d);
@@ -111,6 +129,7 @@ impl Project {
 #[derive(Debug, Default)]
 pub struct Projects {
     known: Vec<Arc<Project>>,
+    depot: DepotPlatform,
 }
 
 impl Projects {
@@ -118,12 +137,17 @@ impl Projects {
         Projects::default()
     }
 
+    /// The repositories, when config files other than their own can say that Depot runs their workflows.
+    pub fn with_platform(depot: DepotPlatform) -> Projects {
+        Projects { depot, ..Default::default() }
+    }
+
     /// `At`: the repository of the path, or `None` when the path is in none.
     pub fn at(&mut self, path: &str) -> Result<Option<Arc<Project>>, ConfigError> {
         if let Some(p) = self.known.iter().find(|p| p.knows(path)) {
             return Ok(Some(p.clone()));
         }
-        let p = find_project(path)?.map(Arc::new);
+        let p = find_project(path, self.depot)?.map(Arc::new);
         if let Some(p) = &p {
             self.known.push(p.clone());
         }

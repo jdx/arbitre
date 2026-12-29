@@ -427,7 +427,7 @@ fn new_rule(env: &mut RuleEnv<'_>) -> Vec<Box<dyn Rule>> {
         return Vec::new();
     };
     let p = if gopath::is_abs(env.path) { env.path.to_string() } else { gopath::join(&[env.cwd, env.path]) };
-    if check_workflow_rel(root, &gopath::abs(&p)).is_none() {
+    if check_workflow_rel(root, &gopath::abs(&p), env.workflow_dirs()).is_none() {
         env.skip(
             "the file is not a workflow in .github/workflows of the repository, so its branch filters are not the ones of the repository",
         );

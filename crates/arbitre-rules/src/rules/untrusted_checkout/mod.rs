@@ -65,14 +65,19 @@ pub struct RuleUntrustedCheckout {
 
 impl RuleUntrustedCheckout {
     /// `NewRuleUntrustedCheckout`: the root of the project can be `None`.
-    pub fn new(project_root: Option<&str>, path: &str, cwd: &str) -> RuleUntrustedCheckout {
+    pub fn new(
+        project_root: Option<&str>,
+        workflow_dirs: &'static [&'static str],
+        path: &str,
+        cwd: &str,
+    ) -> RuleUntrustedCheckout {
         RuleUntrustedCheckout {
             base: RuleBase::new(
                 "untrusted-checkout",
                 "Checks that privileged workflows do not run the code of a pull request",
             ),
             root: project_root.map(str::to_string),
-            siblings: SiblingWorkflows::new(project_root),
+            siblings: SiblingWorkflows::new(project_root, workflow_dirs),
             path: path.to_string(),
             cwd: cwd.to_string(),
             gates: None,
@@ -1108,7 +1113,7 @@ pub static FACTORY: RuleFactory = RuleFactory {
     action: ActionScope::CallerDependent,
     action_except: &[],
     new: |env| {
-        let mut r = RuleUntrustedCheckout::new(env.project_root, env.path, env.cwd);
+        let mut r = RuleUntrustedCheckout::new(env.project_root, env.workflow_dirs(), env.path, env.cwd);
         r.gates = EnvironmentGates::new(env, env.rule_debug());
         vec![Box::new(r)]
     },

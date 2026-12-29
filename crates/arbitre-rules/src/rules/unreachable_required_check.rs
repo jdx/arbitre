@@ -65,11 +65,12 @@ pub fn declared_at(root: &str, rc: &RequiredCheck) -> String {
 }
 
 /// `checkWorkflowRel`: the path of a workflow file relative to the root of the repository, or `None` when GitHub
-/// does not run the file as a workflow (it is not directly in .github/workflows).
-pub fn check_workflow_rel(root: &str, abs: &str) -> Option<String> {
+/// does not run the file as a workflow (it is not directly in .github/workflows). `dirs` are the directories of the
+/// workflows (`Config::workflow_dirs`), which on Depot are two.
+pub fn check_workflow_rel(root: &str, abs: &str, dirs: &[&str]) -> Option<String> {
     let rel = gopath::rel_slash(root, abs)?;
-    let name = rel.strip_prefix(".github/workflows/")?;
-    if name.contains('/') || !name.ends_with(".yml") && !name.ends_with(".yaml") {
+    let (dir, name) = rel.rsplit_once('/')?;
+    if !dirs.contains(&dir) || !name.ends_with(".yml") && !name.ends_with(".yaml") {
         return None;
     }
     Some(rel)
@@ -108,28 +109,39 @@ pub static FACTORY: RuleFactory = RuleFactory {
 
 #[cfg(test)]
 mod tests {
+    use arbitre_workflow::action::{DEPOT_WORKFLOWS_DIR, GITHUB_WORKFLOWS_DIR};
+
     use super::*;
 
     #[test]
     fn workflow_rel() {
         assert_eq!(
-            check_workflow_rel("/r", "/r/.github/workflows/ci.yaml").as_deref(),
+            check_workflow_rel("/r", "/r/.github/workflows/ci.yaml", &[GITHUB_WORKFLOWS_DIR]).as_deref(),
             Some(".github/workflows/ci.yaml")
         );
         assert_eq!(
-            check_workflow_rel("/r", "/r/.github/workflows/ci.yml").as_deref(),
+            check_workflow_rel("/r", "/r/.github/workflows/ci.yml", &[GITHUB_WORKFLOWS_DIR]).as_deref(),
             Some(".github/workflows/ci.yml")
         );
-        assert_eq!(check_workflow_rel("/r", "/r/.github/workflows/ci.yaml.bak"), None);
-        assert_eq!(check_workflow_rel("/r", "/r/.github/workflows/sub/ci.yaml"), None);
-        assert_eq!(check_workflow_rel("/r", "/r/ci.yaml"), None);
+        assert_eq!(check_workflow_rel("/r", "/r/.github/workflows/ci.yaml.bak", &[GITHUB_WORKFLOWS_DIR]), None);
+        assert_eq!(check_workflow_rel("/r", "/r/.github/workflows/sub/ci.yaml", &[GITHUB_WORKFLOWS_DIR]), None);
+        assert_eq!(check_workflow_rel("/r", "/r/ci.yaml", &[GITHUB_WORKFLOWS_DIR]), None);
+        let depot = "/r/.depot/workflows/ci.yaml";
+        assert_eq!(check_workflow_rel("/r", depot, &[GITHUB_WORKFLOWS_DIR]), None);
+        assert_eq!(
+            check_workflow_rel("/r", depot, &[GITHUB_WORKFLOWS_DIR, DEPOT_WORKFLOWS_DIR]).as_deref(),
+            Some(".depot/workflows/ci.yaml")
+        );
         // on Windows Rel gives `\`, and the result is still the `/` path GitHub matches
         if cfg!(windows) {
             assert_eq!(
-                check_workflow_rel(r"C:\r", r"C:\r\.github\workflows\ci.yaml").as_deref(),
+                check_workflow_rel(r"C:\r", r"C:\r\.github\workflows\ci.yaml", &[GITHUB_WORKFLOWS_DIR]).as_deref(),
                 Some(".github/workflows/ci.yaml")
             );
-            assert_eq!(check_workflow_rel(r"C:\r", r"C:\r\.github\workflows\sub\ci.yaml"), None);
+            assert_eq!(
+                check_workflow_rel(r"C:\r", r"C:\r\.github\workflows\sub\ci.yaml", &[GITHUB_WORKFLOWS_DIR]),
+                None
+            );
             let rc = RequiredCheck { path: r"C:\r\.github\arbitre.yaml".into(), line: 3, ..Default::default() };
             assert_eq!(declared_at(r"C:\r", &rc), ".github/arbitre.yaml:3");
         }

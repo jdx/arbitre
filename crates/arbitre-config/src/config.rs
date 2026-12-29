@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use arbitre_core::Error;
 use arbitre_core::Severity;
 use arbitre_core::gofmt::{go_quote, quotes};
+use arbitre_workflow::action::{DEPOT_WORKFLOWS_DIR, GITHUB_WORKFLOWS_DIR};
 use arbitre_yaml::{Kind, Node};
 use indexmap::IndexMap;
 
@@ -289,6 +290,7 @@ pub struct FixConfig {
 pub const PLATFORM_GITHUB: &str = "github";
 pub const PLATFORM_FORGEJO: &str = "forgejo";
 pub const PLATFORM_GITEA: &str = "gitea";
+pub const PLATFORM_DEPOT: &str = "depot";
 pub const ASSUME_DEFAULT_PERMISSIONS_RESTRICTED: &str = "restricted";
 pub const ASSUME_DEFAULT_PERMISSIONS_PERMISSIVE: &str = "permissive";
 pub const GENERATED_FILES_REPORT: &str = "report";
@@ -357,6 +359,16 @@ impl Config {
     /// Whether a step can run an action by the URL of its repository (Forgejo and Gitea).
     pub fn allows_url_uses(&self) -> bool {
         matches!(self.platform.as_deref(), Some(PLATFORM_FORGEJO | PLATFORM_GITEA))
+    }
+
+    /// Whether Depot CI runs the workflows of `.depot/workflows`, next to the ones GitHub runs.
+    pub fn is_depot(&self) -> bool {
+        self.platform.as_deref() == Some(PLATFORM_DEPOT)
+    }
+
+    /// The directories whose YAML files are workflows, relative to the root of the repository with "/".
+    pub fn workflow_dirs(&self) -> &'static [&'static str] {
+        if self.is_depot() { &[GITHUB_WORKFLOWS_DIR, DEPOT_WORKFLOWS_DIR] } else { &[GITHUB_WORKFLOWS_DIR] }
     }
 
     /// Whether the key was written in the file (or a file of "extends").
@@ -460,14 +472,15 @@ pub(crate) fn parse_config_inner(b: &[u8]) -> Result<Config, String> {
         }
     }
     if let Some(p) = &c.platform
-        && ![PLATFORM_GITHUB, PLATFORM_FORGEJO, PLATFORM_GITEA].contains(&p.as_str())
+        && ![PLATFORM_GITHUB, PLATFORM_FORGEJO, PLATFORM_GITEA, PLATFORM_DEPOT].contains(&p.as_str())
     {
         return Err(format!(
-            "invalid value {} for \"platform\". available values are {}, {} and {}",
+            "invalid value {} for \"platform\". available values are {}, {}, {} and {}",
             go_quote(p),
             go_quote(PLATFORM_GITHUB),
             go_quote(PLATFORM_FORGEJO),
-            go_quote(PLATFORM_GITEA)
+            go_quote(PLATFORM_GITEA),
+            go_quote(PLATFORM_DEPOT)
         ));
     }
     for n in c.self_hosted_runner.providers.iter().flatten() {

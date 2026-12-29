@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use arbitre_core::gofmt::go_quote;
 
-use crate::action::{ACTION_FILE_NAMES, is_action_path, parse_action};
+use crate::action::{ACTION_FILE_NAMES, GITHUB_WORKFLOWS_DIR, is_action_path, parse_action};
 use crate::ast::{Event, Exec, ExecAction, Job, Step, Workflow, walk_steps};
 use crate::git::{GRAPH_READ_TIMEOUT, git_read_command, output_until};
 use crate::gopath;
@@ -444,7 +444,7 @@ struct Memo {
 /// The action files found by searching the repository (`standard_action_dirs`), computed lazily when a caller asks
 /// for all actions of the repository ([`CallGraph::action_paths`] or [`CallGraph::not_utf8_action_paths`]). Building
 /// the graph for explicit files skips that walk because every action reachable from a workflow is already loaded by
-/// following `uses:` edges from `.github/workflows`.
+/// following `uses:` edges from the workflows directories.
 struct StandardActions {
     action_paths: Vec<String>,
     not_utf8_action_paths: Vec<String>,
@@ -503,14 +503,16 @@ fn read_action_file(root: &str, dir: &str) -> Option<(String, Option<Workflow>)>
 }
 
 impl CallGraph {
-    /// Builds the call graph of the repository in `root` (`newCallGraph`), without the concurrency groups.
+    /// Builds the call graph of the workflows of `.github/workflows` in the repository in `root` (`newCallGraph`),
+    /// without the concurrency groups.
     pub fn new(root: &str) -> CallGraph {
-        CallGraph::with_groups(root, None)
+        CallGraph::with_groups(root, &[GITHUB_WORKFLOWS_DIR], None)
     }
 
     /// Builds the call graph of the repository in `root` (`newCallGraph`), with the concurrency groups of the
-    /// workflows when `groups_of` is given.
-    pub fn with_groups(root: &str, groups_of: Option<GroupsOf>) -> CallGraph {
+    /// workflows when `groups_of` is given. `workflow_dirs` are the directories of the workflows, relative to the root
+    /// with "/".
+    pub fn with_groups(root: &str, workflow_dirs: &[&str], groups_of: Option<GroupsOf>) -> CallGraph {
         let mut g = CallGraph {
             root: root.to_string(),
             callees: HashMap::new(),
@@ -527,12 +529,14 @@ impl CallGraph {
         };
         let mut queue: VecDeque<GraphNode> = VecDeque::new();
 
-        let wf_dir = gopath::join(&[root, ".github", "workflows"]);
         // A missing directory has no workflows; a file whose name is not UTF-8 is not in the graph
-        let files = workflow_files(&wf_dir, false).unwrap_or_default();
-        for f in files {
-            // The file is in wf_dir, so its path relative to the root is the one of wf_dir and its name
-            let rel = gopath::clean(&format!(".github/workflows/{}", gopath::base(&f)));
+        let files = workflow_dirs.iter().flat_map(|dir| {
+            let files = workflow_files(&gopath::join(&[root, dir]), false).unwrap_or_default();
+            files.into_iter().map(move |f| (dir, f))
+        });
+        for (dir, f) in files {
+            // The file is in dir, so its path relative to the root is the one of dir and its name
+            let rel = gopath::clean(&format!("{dir}/{}", gopath::base(&f)));
             let Some(src) = read_text(&f) else { continue };
             let Some(w) = parse(&src).0 else { continue };
             g.workflow_files.insert(rel.clone(), f);

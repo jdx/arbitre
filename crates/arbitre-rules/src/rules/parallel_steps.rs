@@ -149,15 +149,34 @@ impl RuleParallelSteps {
                     s.pos,
                     "\"cancel\" step is not allowed inside a \"parallel\" group",
                 ),
-                Some(Exec::Parallel(e)) if e.sequential => {}
-                Some(Exec::Parallel(_)) => self.base.report_id(
-                    "invalid-parallel-step",
-                    s.pos,
-                    "\"parallel\" step cannot be nested in another \"parallel\" step",
-                ),
+                Some(Exec::Parallel(e)) if e.sequential => {
+                    self.check_sequence_in_parallel(e.steps.as_deref().unwrap_or_default());
+                }
+                Some(Exec::Parallel(_)) => self.report_nested(s),
                 _ => {}
             }
         }
+    }
+
+    /// Reports the `parallel` groups in a sequence of a `parallel` group. Depot CI allows `sequential` in `parallel`, but
+    /// no `parallel` in another one: https://depot.dev/docs/ci/how-to-guides/parallel-steps
+    fn check_sequence_in_parallel(&mut self, steps: &[Step]) {
+        for s in steps {
+            let Some(Exec::Parallel(e)) = &s.exec else { continue };
+            if e.sequential {
+                self.check_sequence_in_parallel(e.steps.as_deref().unwrap_or_default());
+            } else {
+                self.report_nested(s);
+            }
+        }
+    }
+
+    fn report_nested(&mut self, s: &Step) {
+        self.base.report_id(
+            "invalid-parallel-step",
+            s.pos,
+            "\"parallel\" step cannot be nested in another \"parallel\" step",
+        );
     }
 
     fn check_ref(&mut self, r: Option<&Str>) {

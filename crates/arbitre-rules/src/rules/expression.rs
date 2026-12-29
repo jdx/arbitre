@@ -779,6 +779,7 @@ impl RuleExpression {
                     step: Some(step),
                     matrix: Some(&matrix),
                     outsider_text: false,
+                    depot: self.depot,
                 };
                 let plan = template_injection::plan_template_injection_fixes(&template_injection::TiFixInput {
                     idx: &src,

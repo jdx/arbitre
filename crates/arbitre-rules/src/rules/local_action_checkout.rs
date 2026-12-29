@@ -65,9 +65,9 @@ impl RuleLocalActionCheckout {
     }
 
     /// `checkStep`: checks the step and returns whether it checks out the repository. `checked_out` is whether the
-    /// repository was checked out before the step starts. The steps of a `parallel` group see the state at the
+    /// repository was checked out before the step starts, and `populated` is what the field of that name says. The steps of a `parallel` group see the state at the
     /// start of the group, and the ones of a `sequential` step also what the steps before them did.
-    fn check_step(&mut self, n: &Step, checked_out: bool) -> bool {
+    fn check_step(&mut self, n: &Step, checked_out: bool, populated: bool) -> bool {
         match &n.exec {
             Some(Exec::Run(e)) => e.run.as_ref().is_some_and(|r| CHECKOUT_COMMAND_RE.is_match(&r.value)),
             Some(Exec::Action(e)) => {
@@ -77,7 +77,7 @@ impl RuleLocalActionCheckout {
                 if spec.starts_with("./") {
                     // An action outside of ".github/" can come from an artifact or an archive which an earlier step
                     // unpacked, which is not a checkout
-                    if self.populated && !spec.starts_with("./.github/") {
+                    if populated && !spec.starts_with("./.github/") {
                         return false;
                     }
                     if !checked_out && !self.reported {
@@ -97,11 +97,13 @@ impl RuleLocalActionCheckout {
             }
             Some(Exec::Parallel(e)) => {
                 let mut any = false;
+                let mut populated = populated;
                 for c in e.steps.iter().flatten() {
                     self.handled.insert(c as *const Step as usize);
-                    if self.check_step(c, checked_out || (e.sequential && any)) {
+                    if self.check_step(c, checked_out || (e.sequential && any), populated) {
                         any = true;
                     }
+                    populated |= e.sequential && step_populates_workspace(c);
                 }
                 any
             }
@@ -197,7 +199,7 @@ impl Pass for RuleLocalActionCheckout {
         if !config_or_default(self.base.config()).rule_enabled(ID) {
             return Ok(());
         }
-        if self.check_step(n, false) {
+        if self.check_step(n, false, self.populated) {
             self.checked_out = true;
         }
         if step_populates_workspace(n) {

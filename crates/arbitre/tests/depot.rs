@@ -337,3 +337,62 @@ fn the_depot_context() {
     assert_eq!(run("depot.triggering_actor.new_property == 'x'"), Vec::<String>::new());
     assert!(run("dpot.actor.kind == 'user'")[0].contains("undefined variable \"dpot\""));
 }
+
+#[test]
+fn a_parallel_group_in_a_sequence_is_nested() {
+    let text = "      - parallel:\n          - sequential:\n              - run: echo a\n              - parallel:\n                  - run: echo b\n";
+    let got = lint_steps(WF, text);
+    assert!(
+        got.len() == 1 && got[0].starts_with("11:17: invalid-parallel-step") && got[0].contains("nested"),
+        "{got:?}"
+    );
+}
+
+#[test]
+fn a_sequence_can_download_the_action_it_runs() {
+    let download = "uses: actions/download-artifact@v5";
+    let reported = |text: String| lint_steps(WF, &text).iter().any(|e| e.contains("local-action-checkout"));
+    let sequence = format!(
+        "      - parallel:\n          - sequential:\n              - {download}\n              - uses: ./generated\n"
+    );
+    assert!(!reported(sequence));
+    // beside each other, the download may not be done
+    assert!(reported(format!("      - parallel:\n          - {download}\n          - uses: ./generated\n")));
+    // after the use is too late
+    assert!(reported(format!(
+        "      - parallel:\n          - sequential:\n              - uses: ./generated\n              - {download}\n"
+    )));
+}
+
+#[test]
+fn the_depot_context_in_scripts_is_checked_on_depot_only() {
+    let text = steps("      - run: echo ${{ depot.actor.name }}\n");
+    let found = |path: &str| {
+        let d = repo(&[(".github/arbitre.yaml", DEPOT), (path, &text)]);
+        let opts = LinterOptions {
+            working_dir: d.path().to_string_lossy().into_owned(),
+            profile: Some(arbitre_config::registry::Profile::Pedantic),
+            ..Default::default()
+        };
+        let l = Linter::new(Output::discard(), Output::discard(), opts).unwrap();
+        let errs = l.lint_repository("").unwrap();
+        let has = |f: &dyn Fn(&arbitre::Error) -> bool| errs.iter().any(f);
+        (has(&|e| e.id == "template-injection"), has(&|e| e.message.contains("undefined variable \"depot\"")))
+    };
+    assert_eq!(found(WF), (true, false));
+    assert_eq!(found(".github/workflows/ci.yml"), (false, true));
+}
+
+#[test]
+fn a_new_github_workflow_has_the_syntax_of_github() {
+    let d = repo(&[]);
+    let l = linter(&d, Some(parse_config(DEPOT.as_bytes()).unwrap()));
+    let count = |path: &str| {
+        let errs = l.lint(path, steps(EXAMPLE).as_bytes(), None).unwrap();
+        errs.iter().filter(|e| e.id == "workflow-syntax").count()
+    };
+    assert_eq!(count(".github/workflows/new.yml"), 3);
+    assert_eq!(count(&d.path().join(".github/workflows/new.yml").to_string_lossy()), 3);
+    assert_eq!(count(".depot/workflows/new.yml"), 0);
+    assert_eq!(count("<stdin>"), 0);
+}

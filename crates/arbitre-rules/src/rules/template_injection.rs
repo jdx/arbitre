@@ -29,6 +29,7 @@ use crate::rule::{Rule, RuleBase, RuleEnv};
 use crate::rules::triggers_util::rule_enabled;
 use crate::support::exprs::scan_exprs;
 use crate::support::source::SourceIndex;
+use arbitre_workflow::parse::Syntax;
 
 const ID: &str = "template-injection";
 
@@ -36,6 +37,8 @@ const ID: &str = "template-injection";
 pub struct RuleTemplateInjection {
     base: RuleBase,
     src: SourceIndex,
+    /// Depot CI runs the file.
+    depot: bool,
 }
 
 /// `NewRuleTemplateInjection`: the rule which the factory "expression" returns with the expression rule. The source
@@ -48,6 +51,7 @@ pub fn new_rule(env: &RuleEnv<'_>) -> Box<dyn Rule> {
             "Checks for ${{ }} expansions in scripts which let attacker controlled text become code",
         ),
         src: SourceIndex::new(env.src),
+        depot: env.syntax == Syntax::Depot,
     })
 }
 
@@ -79,6 +83,7 @@ impl RuleTemplateInjection {
             wf: Some(wf),
             job: Some(job),
             outsider_text: ti_enabled(self.base.config(), TiTier::Input),
+            depot: self.depot,
             ..Default::default()
         };
         self.report_sinks(wf, &ctx, &sinks::job_sinks(job));
@@ -111,6 +116,7 @@ impl RuleTemplateInjection {
             step: Some(step),
             matrix: Some(matrix),
             outsider_text: ti_enabled(cfg, TiTier::Input),
+            depot: self.depot,
         };
         self.report_sinks(wf, &ctx, &sinks::step_sinks(step));
         for code in code_strings_of(step) {

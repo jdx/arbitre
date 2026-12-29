@@ -517,7 +517,7 @@ impl Linter {
             let src = gopath::read_file(f)
                 .map_err(|(_, msg)| LintError::new(format!("could not read {}: {msg}", go_quote(f))))?;
             let path = rel(f);
-            let syntax = self.syntax_of(f, project.as_ref(), &cfg);
+            let syntax = self.syntax_of(f, &cfg);
             if self.is_action_file(f) {
                 facts.actions.push(action_facts(&path, &src, syntax, graph));
                 continue;

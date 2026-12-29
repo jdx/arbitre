@@ -562,11 +562,11 @@ impl Linter {
     }
 
     /// The syntax of the workflow or action at the path. On Depot, GitHub still runs the workflows of
-    /// `.github/workflows`; the actions are used by both.
-    pub(crate) fn syntax_of(&self, path: &str, project: Option<&Arc<Project>>, cfg: &Cfg) -> Syntax {
-        let on_github = project.is_some_and(|p| {
-            check_workflow_rel(p.root_dir(), &self.abs_file_path(path), &[GITHUB_WORKFLOWS_DIR]).is_some()
-        });
+    /// `.github/workflows`; the actions are used by both. The path decides alone: a file which does not exist yet and
+    /// comes from stdin has no project.
+    pub(crate) fn syntax_of(&self, path: &str, cfg: &Cfg) -> Syntax {
+        let dir = gopath::dir(&self.abs_file_path(path).replace('\\', "/"));
+        let on_github = path != "<stdin>" && dir.ends_with(&format!("/{GITHUB_WORKFLOWS_DIR}"));
         if or_default(cfg).is_depot() && !on_github { Syntax::Depot } else { Syntax::GitHub }
     }
 
@@ -1219,7 +1219,7 @@ impl Linter {
         }
 
         let is_action = self.is_action_file(path);
-        let syntax = self.syntax_of(path, project, &cfg);
+        let syntax = self.syntax_of(path, &cfg);
         let (mut w, mut all): (Option<Workflow>, Vec<Error>) = match arbitre_yaml::decode_first_document(content) {
             Ok(text) => {
                 if is_action {

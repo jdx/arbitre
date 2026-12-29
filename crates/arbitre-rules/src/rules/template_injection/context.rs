@@ -266,10 +266,8 @@ pub fn is_fixed_ref<S: AsRef<str>>(path: &[S]) -> bool {
 }
 
 /// `knownContexts`.
-pub const KNOWN_CONTEXTS: &[&str] = &[
-    "github", "env", "vars", "job", "jobs", "steps", "runner", "secrets", "strategy", "matrix", "needs", "inputs",
-    "depot",
-];
+pub const KNOWN_CONTEXTS: &[&str] =
+    &["github", "env", "vars", "job", "jobs", "steps", "runner", "secrets", "strategy", "matrix", "needs", "inputs"];
 
 pub fn is_known_context(name: &str) -> bool {
     KNOWN_CONTEXTS.contains(&name)
@@ -284,6 +282,8 @@ pub struct TiContext<'a> {
     /// The free text of outsiders which the table of attacker controlled properties lacks counts in the sinks, which
     /// is when the configuration reports it in scripts ([`ti_enabled`] of [`TiTier::Input`]).
     pub outsider_text: bool,
+    /// Depot CI runs the file, which gives it the `depot` context.
+    pub depot: bool,
     /// Remembers `matrix_is_literal` for the job, which looks at every combination of the matrix. Without it the
     /// answer is worked out each time.
     pub matrix: Option<&'a RefCell<HashMap<String, bool>>>,
@@ -668,6 +668,11 @@ impl<'a> TiContext<'a> {
         None
     }
 
+    /// Whether the file has the context.
+    fn knows(&self, context: &str) -> bool {
+        is_known_context(context) || (self.depot && context == "depot")
+    }
+
     /// `classify`: which finding an expression in a script is.
     pub fn classify<'n>(&self, sp: &'n ExprSpan) -> TiClass<'n> {
         if !untrusted_errs(&sp.node).is_empty() {
@@ -675,7 +680,7 @@ impl<'a> TiContext<'a> {
         }
         // an unknown context is an error of the expression rule
         let refs: Vec<CtxRef<'n>> =
-            expr_context_refs(&sp.node).into_iter().filter(|r| is_known_context(&r.path[0])).collect();
+            expr_context_refs(&sp.node).into_iter().filter(|r| self.knows(&r.path[0])).collect();
         for r in &refs {
             match match_untrusted(&r.path) {
                 // A filter or an index on the way (labels.*.name, labels[0].name) still ends in an attacker
@@ -717,7 +722,7 @@ impl<'a> TiContext<'a> {
             return TiClass { tier: TiTier::Trusted, r: Some(r.clone()), source: String::new() };
         }
         // A context which is only compared or tested decides the script but cannot become code.
-        if let Some(r) = chain_refs(&sp.node).into_iter().find(|r| is_known_context(&r.path[0])) {
+        if let Some(r) = chain_refs(&sp.node).into_iter().find(|r| self.knows(&r.path[0])) {
             return TiClass { tier: TiTier::Trusted, r: Some(r), source: String::new() };
         }
         // A function with no context at all (hashFiles('**/go.sum'), success()) is not constant either

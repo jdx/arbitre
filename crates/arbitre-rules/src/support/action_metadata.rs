@@ -419,7 +419,7 @@ fn unmarshal(b: &[u8]) -> Result<(ActionMetadata, Vec<String>), String> {
     let src = arbitre_yaml::decode_first_document(b).map_err(yaml_err)?;
     let doc = arbitre_yaml::load(&src).map_err(yaml_err)?;
     let mut meta = ActionMetadata::default();
-    let mut c = Ctor::for_document(&doc.root);
+    let mut c = Ctor::for_github_document(&doc.root);
     if let Some(root) = doc.root.content.first() {
         struct_fields(&mut c, root, "arbitre.ActionMetadata", &mut |c, name, v| match name {
             "name" => meta.name = string_field(c, v),

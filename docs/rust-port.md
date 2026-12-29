@@ -63,6 +63,9 @@ v3 differs from v2 in three kinds of places: input where v2 crashes, runs out of
   20000 levels deep`: the text alone nests at most that deep, and the walkers of the nodes recurse once per level,
   so about 100,000 levels overflowed even the big stack of the command, and a few thousand trapped the playground.
   v2 has no such limit; Go grows its stacks.
+- **Unquoted timestamps in action.yml and called workflows.** `default: 1970-01-01T00:00:00Z` is a string, as GitHub,
+  which has no timestamps, reads it. yaml.v4 does not decode a timestamp into a Go `string`, so v2 reported the file as
+  `invalid-local-workflow` or `invalid-local-action`. The configuration file keeps the rule of yaml.v4.
 - **Constant `format()` results.** `obfuscation` computes the result of `format()` with literal arguments up to
   64 KiB. Past that, a call which is the whole expression is reported as a constant expression, without its value,
   and a call inside an expression is not reported. v2 builds the whole result, so a format which repeats a long

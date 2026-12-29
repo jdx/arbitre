@@ -650,7 +650,7 @@ pub fn parse_reusable_workflow_metadata(src: &[u8]) -> Result<ReusableWorkflowMe
     // alias node, which has no content
     let (mut on, mut permissions, mut jobs): (Option<Node>, Option<Node>, Option<Node>) = (None, None, None);
     let mut has_concurrency = false;
-    let mut c = Ctor::for_document(&doc.root);
+    let mut c = Ctor::for_github_document(&doc.root);
     if let Some(root) = doc.root.content.first() {
         let root_aliases = written_aliases(root);
         // An entry of the root mapping is read from where it is written; an entry of a merged mapping is not in it

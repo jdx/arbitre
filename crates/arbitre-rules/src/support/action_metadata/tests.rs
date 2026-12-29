@@ -339,7 +339,9 @@ fn decode_errors_like_v2() {
         ("foo", Some("line 1: cannot construct !!str `foo` into arbitre.ActionMetadata")),
         ("- a", Some("line 1: cannot construct !!seq into arbitre.ActionMetadata")),
         ("", None),
-        ("name: 2001-01-01\n", Some("line 1: cannot construct !!timestamp `2001-01-01` into string")),
+        // GitHub has no timestamps: an unquoted one is a string, which yaml.v4 refuses (issue #494)
+        ("name: 2001-01-01\n", None),
+        ("inputs:\n  a:\n    default: 1970-01-01T00:00:00Z\n", None),
         ("name: ~\ndescription: true\nruns:\n  main: 1.5\n", None),
         (
             "inputs:\n  a:\n    required: 2001-01-01\n",
@@ -496,10 +498,7 @@ fn errors_in_the_order_of_v2() {
             "runs:\n  using: [x]\n  env: {<<: {a: 1, a: 2}, b: 3}\n  image: [y]\n",
             format!("line 2: {seq}; line 3: mapping key \"a\" already defined at line 3; line 4: {seq}"),
         ),
-        (
-            "runs:\n  2001-01-01: x\n  using: [x]\n",
-            format!("line 2: cannot construct !!timestamp `2001-01-01` into string; line 3: {seq}"),
-        ),
+        ("runs:\n  2001-01-01: x\n  using: [x]\n  pre: [y]\n", format!("line 3: {seq}; line 4: {seq}")),
     ] {
         assert_eq!(err(src), Some(format!("yaml: construct errors: {want}")), "{src:?}");
     }

@@ -114,6 +114,8 @@ pub struct Ctor {
     anchors: Rc<HashMap<*const Node, NodeRef>>,
     /// The recursive aliases whose nodes are being decoded (`aliases` of the `Constructor`).
     expanding: Vec<*const Node>,
+    /// Whether [`Ctor::string`] accepts a timestamp (see [`Ctor::for_github_document`]).
+    timestamp_strings: bool,
 }
 
 impl Ctor {
@@ -146,10 +148,16 @@ impl Ctor {
         Ctor { anchors: Rc::new(anchors), ..Ctor::default() }
     }
 
+    /// [`Ctor::for_document`] for a file which GitHub reads (a workflow or an action.yml). GitHub has no timestamps: an
+    /// unquoted `1970-01-01T00:00:00Z` is a string there, which yaml.v4 refuses to decode into a Go `string`.
+    pub fn for_github_document(root: &NodeRef) -> Ctor {
+        Ctor { timestamp_strings: true, ..Ctor::for_document(root) }
+    }
+
     /// A constructor for another decode of nodes of the same document (`yaml.Node.Decode`): its errors and the
     /// aliases it follows are its own.
     pub fn nested(&self) -> Ctor {
-        Ctor { anchors: self.anchors.clone(), ..Ctor::default() }
+        Ctor { anchors: self.anchors.clone(), timestamp_strings: self.timestamp_strings, ..Ctor::default() }
     }
 
     /// The node of the anchor of a recursive alias, when the constructor knows the document.
@@ -249,7 +257,7 @@ impl Ctor {
         }
         match scalar(n) {
             Scalar::Null | Scalar::Merge => None,
-            Scalar::Timestamp(_) => {
+            Scalar::Timestamp(_) if !self.timestamp_strings => {
                 self.type_error(n, go_type);
                 None
             }

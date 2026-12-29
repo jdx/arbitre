@@ -136,6 +136,28 @@ fn unmarshal_ok() {
     }
 }
 
+/// GitHub has no timestamps, so an unquoted one is a string (issue #494). yaml.v4, and so v2, refuses it.
+#[test]
+fn unmarshal_timestamp_strings() {
+    for default in ["1970-01-01T00:00:00Z", "1970-01-01", "1970-01-01 00:00:00", "\"1970-01-01\""] {
+        let src = format!(
+            "on:\n  workflow_call:\n    inputs:\n      since:\n        type: string\n        required: true\n        default: {default}\n"
+        );
+        // The default is known, so that the input is not required
+        assert_eq!(parse(&src).unwrap(), meta(&[input("since", false, ExprType::String)], &[], &[]), "{src}");
+    }
+    let src = "x: &d 1970-01-01\non: {workflow_call: {inputs: {a: {type: string, required: true, default: *d}}}}\n";
+    assert_eq!(parse(src).unwrap(), meta(&[input("a", false, ExprType::String)], &[], &[]));
+    // A type which GitHub does not know is reported in the called workflow, like `type: foo`
+    let src = "on: {workflow_call: {inputs: {a: {type: 2021-01-01}}}}\n";
+    assert_eq!(parse(src).unwrap(), meta(&[input("a", false, ExprType::Any)], &[], &[]));
+    // It is still not a boolean
+    assert_eq!(
+        parse("on: {workflow_call: {inputs: {a: {required: 2021-01-01}}}}\n").unwrap_err(),
+        "yaml: construct errors: line 1: cannot construct !!timestamp `2021-01-01` into bool"
+    );
+}
+
 #[test]
 fn unmarshal_errors() {
     for (src, want) in [
@@ -176,10 +198,6 @@ fn unmarshal_errors() {
             "yaml: construct errors: line 2: mapping key \"on\" already defined at line 1",
         ),
         ("- a\n", "yaml: construct errors: line 1: cannot construct !!seq into arbitre.workflow"),
-        (
-            "on: {workflow_call: {inputs: {a: {type: 2021-01-01}}}}\n",
-            "yaml: construct errors: line 1: cannot construct !!timestamp `2021-01-01` into string",
-        ),
         (
             "on: {workflow_call: {secrets: {a: {name: [1]}}}}\n",
             "yaml: construct errors: line 1: cannot construct !!seq into string",

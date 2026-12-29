@@ -26,6 +26,8 @@ pub struct RuleParallelSteps {
     in_sequence: HashSet<usize>,
     /// The IDs (lower-cased) of the literal `background: true` steps which no `wait` or `wait-all` step covered yet.
     pending: HashSet<String>,
+    /// The steps in a group, by address, whose reads `check_pending` checked along with the group.
+    checked: HashSet<usize>,
 }
 
 impl RuleParallelSteps {
@@ -39,7 +41,43 @@ impl RuleParallelSteps {
             in_parallel: HashSet::new(),
             in_sequence: HashSet::new(),
             pending: HashSet::new(),
+            checked: HashSet::new(),
         }
+    }
+
+    /// Checks the reads of the step and of the steps in it, and follows which background steps are pending. The
+    /// branches of a `parallel` group run beside each other, so what a sequence waits for is done for its own later
+    /// steps and for the steps after the group, but not for the other branches.
+    fn check_pending(&mut self, n: &Step) {
+        self.check_pending_reads(n);
+        if let Some(Exec::Wait(e)) = &n.exec {
+            if e.all {
+                self.pending.clear();
+            }
+            for name in e.names.iter().flatten() {
+                self.pending.remove(&go_to_lower(&name.value));
+            }
+        }
+        if let Some(id) = &n.id
+            && !id.contains_expression()
+            && n.background.as_ref().is_some_and(|b| b.expression.is_none() && b.value)
+        {
+            self.pending.insert(go_to_lower(&id.value));
+        }
+        let Some(Exec::Parallel(group)) = &n.exec else { return };
+        let mut waited = HashSet::new();
+        for c in group.steps.iter().flatten() {
+            self.checked.insert(c as *const Step as usize);
+            if !group.sequential && matches!(&c.exec, Some(Exec::Parallel(e)) if e.sequential) {
+                let before = self.pending.clone();
+                self.check_pending(c);
+                waited.extend(before.difference(&self.pending).cloned());
+                self.pending.extend(before);
+            } else {
+                self.check_pending(c);
+            }
+        }
+        self.pending.retain(|id| !waited.contains(id));
     }
 
     /// `checkPendingReads`: the expressions of the step which read the outputs, the outcome or the conclusion of a
@@ -216,6 +254,7 @@ impl Pass for RuleParallelSteps {
         self.in_parallel.clear();
         self.in_sequence.clear();
         self.pending.clear();
+        self.checked.clear();
         Ok(())
     }
 
@@ -224,24 +263,21 @@ impl Pass for RuleParallelSteps {
         self.in_parallel.clear();
         self.in_sequence.clear();
         self.pending.clear();
+        self.checked.clear();
         Ok(())
     }
 
     fn visit_step(&mut self, n: &Step) -> VisitResult {
         let inside_parallel = self.in_parallel.contains(&(n as *const Step as usize));
-        self.check_pending_reads(n);
+        if !self.checked.contains(&(n as *const Step as usize)) {
+            self.check_pending(n);
+        }
         match &n.exec {
             Some(Exec::Wait(e)) => {
                 if !inside_parallel {
                     for name in e.names.iter().flatten() {
                         self.check_ref(Some(name));
                     }
-                }
-                if e.all {
-                    self.pending.clear();
-                }
-                for name in e.names.iter().flatten() {
-                    self.pending.remove(&go_to_lower(&name.value));
                 }
             }
             Some(Exec::Cancel(e)) => {
@@ -268,9 +304,6 @@ impl Pass for RuleParallelSteps {
             && is_background_step(n)
         {
             self.background.insert(go_to_lower(&id.value));
-            if n.background.as_ref().is_some_and(|b| b.expression.is_none()) {
-                self.pending.insert(go_to_lower(&id.value));
-            }
         }
         Ok(())
     }

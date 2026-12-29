@@ -410,3 +410,27 @@ fn fail_fast_and_retry_read_the_results_of_background_steps() {
     assert_eq!(run(""), ["11", "15"]);
     assert_eq!(run("      - wait: bg\n"), Vec::<String>::new());
 }
+
+#[test]
+fn a_wait_in_a_sequence_does_not_cover_the_steps_beside_it() {
+    let bg = "      - id: bg\n        run: echo a\n        background: true\n";
+    let seq =
+        "          - sequential:\n              - wait: bg\n              - run: echo ${{ steps.bg.outputs.x }}\n";
+    let read = "          - run: echo ${{ steps.bg.outputs.x }}\n";
+    let lines = |text: String| {
+        let mut got = lint_steps(WF, &text);
+        got.retain(|e| e.contains("background-step-not-waited"));
+        got.iter().map(|e| e.split(':').next().unwrap().to_string()).collect::<Vec<_>>()
+    };
+    // only the step beside the sequence reads too early, whatever the order; after the group the wait is done
+    let after = "      - run: echo ${{ steps.bg.outputs.x }}\n";
+    assert_eq!(lines(format!("{bg}      - parallel:\n{seq}{read}{after}")), ["15"]);
+    assert_eq!(lines(format!("{bg}      - parallel:\n{read}{seq}{after}")), ["12"]);
+    let two = format!(
+        "{bg}      - parallel:\n{seq}          - sequential:\n              - run: echo ${{{{ steps.bg.outputs.x }}}}\n"
+    );
+    assert_eq!(lines(two), ["16"]);
+    // a background step which a sequence starts and does not wait for is still pending after the group
+    let start = "      - parallel:\n          - sequential:\n              - id: bg\n                run: echo a\n                background: true\n";
+    assert_eq!(lines(format!("{start}{after}      - wait: bg\n")), ["13"]);
+}

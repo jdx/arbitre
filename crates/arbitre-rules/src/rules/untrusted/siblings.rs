@@ -8,6 +8,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::io::ErrorKind;
 use std::sync::OnceLock;
 
 use arbitre_config::gopath;
@@ -115,8 +116,12 @@ impl SiblingWorkflows {
 }
 
 /// The directories of the workflows which the repository has. A repository on Depot may have only one of the two.
+/// One that cannot be looked at (no permission) is kept, so that reading it fails and nothing is concluded without it.
 fn existing_dirs(root: &str, dirs: &[&str]) -> impl Iterator<Item = String> {
-    dirs.iter().map(move |d| gopath::join(&[root, d])).filter(|d| fs::metadata(d).is_ok_and(|m| m.is_dir()))
+    dirs.iter().map(move |d| gopath::join(&[root, d])).filter(|d| match fs::metadata(d) {
+        Ok(m) => m.is_dir(),
+        Err(e) => !matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory),
+    })
 }
 
 /// The other names by which a `workflow_run` event of Depot CI finds the workflow at the path relative to the root:
@@ -371,13 +376,22 @@ mod tests {
         fs::create_dir_all(&depot).unwrap();
         fs::write(github.join("a.yml"), "name: A\non: push\njobs:\n  b:\n    uses: ./.github/workflows/b.yml\n")
             .unwrap();
-        fs::set_permissions(&depot, fs::Permissions::from_mode(0o000)).unwrap();
-        let unreadable = fs::read_dir(&depot).is_err(); // root reads it anyway
-        let scan = read_siblings(Some(&root.to_string_lossy()), &[GITHUB_WORKFLOWS_DIR, DEPOT_WORKFLOWS_DIR]);
-        fs::set_permissions(&depot, fs::Permissions::from_mode(0o755)).unwrap();
+        let dirs: &[&str] = &[GITHUB_WORKFLOWS_DIR, DEPOT_WORKFLOWS_DIR];
+        // the directory itself, and its parent, which hides whether the directory exists
+        for closed in [depot.as_path(), depot.parent().unwrap()] {
+            fs::set_permissions(closed, fs::Permissions::from_mode(0o000)).unwrap();
+            let unreadable = fs::read_dir(&depot).is_err(); // root reads it anyway
+            let scan = read_siblings(Some(&root.to_string_lossy()), dirs);
+            fs::set_permissions(closed, fs::Permissions::from_mode(0o755)).unwrap();
+            assert_eq!(scan.refs["w:.github/workflows/b.yml"].len(), 1);
+            assert_eq!(scan.by_name.is_none(), unreadable, "{closed:?}");
+            assert!(scan.github_by_name.unwrap().contains_key("a"));
+        }
+        // a directory which cannot exist is no failure
+        fs::remove_dir_all(root.join(".depot")).unwrap();
+        assert!(read_siblings(Some(&root.to_string_lossy()), dirs).by_name.is_some());
+        fs::write(root.join(".depot"), "").unwrap();
+        assert!(read_siblings(Some(&root.to_string_lossy()), dirs).by_name.is_some());
         fs::remove_dir_all(&root).unwrap();
-        assert_eq!(scan.refs["w:.github/workflows/b.yml"].len(), 1);
-        assert_eq!(scan.by_name.is_none(), unreadable);
-        assert!(scan.github_by_name.unwrap().contains_key("a"));
     }
 }

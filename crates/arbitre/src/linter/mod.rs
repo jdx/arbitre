@@ -161,6 +161,8 @@ pub struct LinterOptions {
     pub shellcheck_rc_file: String,
     /// `--ruff`: the command of ruff, which checks the Python scripts instead of pyflakes.
     pub ruff: String,
+    /// Check the syntax of GitHub Actions only, on every platform: `arbitre run` does not know the one of Depot.
+    pub github_syntax: bool,
     /// `--changed-since`: report only the findings on what changed since the revision.
     pub changed_since: String,
     /// `--changed-scope`: "lines" (the default) or "files".
@@ -273,6 +275,7 @@ pub struct Linter {
     /// The Actions lock files of the repositories, by root (`locks`).
     locks: Mutex<HashMap<String, dependabot::LockSlot>>,
     run_hints: bool,
+    github_syntax: bool,
     hint_baseline: AtomicBool,
     hint_beyond_correctness: AtomicBool,
     notes: Arc<Mutex<Vec<String>>>,
@@ -420,6 +423,7 @@ impl Linter {
             graphs: Mutex::new(HashMap::new()),
             locks: Mutex::new(HashMap::new()),
             run_hints: opts.run_hints,
+            github_syntax: opts.github_syntax,
             hint_baseline: AtomicBool::new(false),
             hint_beyond_correctness: AtomicBool::new(false),
             notes: Arc::new(Mutex::new(Vec::new())),
@@ -567,7 +571,7 @@ impl Linter {
     pub(crate) fn syntax_of(&self, path: &str, cfg: &Cfg) -> Syntax {
         let dir = gopath::slash_dir(&gopath::to_slash(&self.abs_file_path(path)));
         let on_github = path != "<stdin>" && dir.ends_with(&format!("/{GITHUB_WORKFLOWS_DIR}"));
-        if or_default(cfg).is_depot() && !on_github { Syntax::Depot } else { Syntax::GitHub }
+        if or_default(cfg).is_depot() && !on_github && !self.github_syntax { Syntax::Depot } else { Syntax::GitHub }
     }
 
     /// The workflow files of the project. A directory which does not exist has none: a repository with only actions

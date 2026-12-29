@@ -28,6 +28,8 @@ pub struct RuleParallelSteps {
     pending: HashSet<String>,
     /// The steps in a group, by address, whose reads `check_pending` checked along with the group.
     checked: HashSet<usize>,
+    /// The IDs in `pending` which a branch beside the current one started. A `wait-all` may run before they start.
+    beside: HashSet<String>,
 }
 
 impl RuleParallelSteps {
@@ -42,17 +44,20 @@ impl RuleParallelSteps {
             in_sequence: HashSet::new(),
             pending: HashSet::new(),
             checked: HashSet::new(),
+            beside: HashSet::new(),
         }
     }
 
     /// Checks the reads of the step and of the steps in it, and follows which background steps are pending. The
     /// branches of a `parallel` group run beside each other, so what a sequence waits for is done for its own later
-    /// steps and for the steps after the group, but not for the other branches.
+    /// steps and for the steps after the group, but not for the other branches. A `wait-all` in it does not count for
+    /// what the other branches start; a `wait` which names the step does.
     fn check_pending(&mut self, n: &Step) {
         self.check_pending_reads(n);
         if let Some(Exec::Wait(e)) = &n.exec {
             if e.all {
-                self.pending.clear();
+                let beside = &self.beside;
+                self.pending.retain(|id| beside.contains(id));
             }
             for name in e.names.iter().flatten() {
                 self.pending.remove(&go_to_lower(&name.value));
@@ -65,12 +70,16 @@ impl RuleParallelSteps {
             self.pending.insert(go_to_lower(&id.value));
         }
         let Some(Exec::Parallel(group)) = &n.exec else { return };
+        let start = self.pending.clone();
         let mut waited = HashSet::new();
         for c in group.steps.iter().flatten() {
             self.checked.insert(c as *const Step as usize);
             if !group.sequential && matches!(&c.exec, Some(Exec::Parallel(e)) if e.sequential) {
                 let before = self.pending.clone();
+                let beside = self.beside.clone();
+                self.beside.extend(before.difference(&start).cloned());
                 self.check_pending(c);
+                self.beside = beside;
                 waited.extend(before.difference(&self.pending).cloned());
                 self.pending.extend(before);
             } else {
@@ -255,6 +264,7 @@ impl Pass for RuleParallelSteps {
         self.in_sequence.clear();
         self.pending.clear();
         self.checked.clear();
+        self.beside.clear();
         Ok(())
     }
 
@@ -264,6 +274,7 @@ impl Pass for RuleParallelSteps {
         self.in_sequence.clear();
         self.pending.clear();
         self.checked.clear();
+        self.beside.clear();
         Ok(())
     }
 

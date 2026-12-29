@@ -45,8 +45,13 @@ fn lint_workflow(path: &str, root: &str, w: &mut dyn Write) -> bool {
             return false;
         }
     };
-    let opts =
-        LinterOptions { profile: Some(Profile::Correctness), min_severity: Severity::Error, ..Default::default() };
+    let opts = LinterOptions {
+        profile: Some(Profile::Correctness),
+        min_severity: Severity::Error,
+        // the runner has neither the steps nor the context of Depot CI
+        github_syntax: true,
+        ..Default::default()
+    };
     let l = match Linter::new(Output::discard(), Output::discard(), opts) {
         Ok(l) => l,
         Err(e) => {

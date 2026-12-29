@@ -305,6 +305,10 @@ fn retry_of_a_run_step() {
         "{retries: 3}",
         "{retries: 3, backoff: exponential, delay-seconds: 5, max-delay-seconds: 60}",
         "{retries: 3, backoff: constant, delay-seconds: 0, max-delay-seconds: 0}",
+        "{retries: 3, delay-seconds: 60}",
+        "{retries: 3, max-delay-seconds: 5}",
+        "{retries: 3, delay-seconds: '${{ 100 }}'}",
+        "{retries: 3, delay-seconds: 100, max-delay-seconds: '${{ 200 }}'}",
     ] {
         assert_eq!(run(ok), Vec::<String>::new(), "{ok}");
     }
@@ -320,6 +324,9 @@ fn retry_of_a_run_step() {
             "\"delay-seconds\" of \"retry\" must be between",
         ),
         ("{retries: 3, delay-seconds: 10, max-delay-seconds: 5}", "must not be greater than"),
+        // an omitted key has its default: 5 and 60 seconds
+        ("{retries: 3, delay-seconds: 61}", "must not be greater than \"max-delay-seconds\": 61 > 60"),
+        ("{retries: 3, max-delay-seconds: 4}", "must not be greater than \"max-delay-seconds\": 5 > 4"),
         ("{retries: 3, delay: 10}", "unexpected key \"delay\" for \"retry\" section"),
         ("'${{ github.nope }}'", "property \"nope\" is not defined"),
     ] {
@@ -433,4 +440,37 @@ fn a_wait_in_a_sequence_does_not_cover_the_steps_beside_it() {
     // a background step which a sequence starts and does not wait for is still pending after the group
     let start = "      - parallel:\n          - sequential:\n              - id: bg\n                run: echo a\n                background: true\n";
     assert_eq!(lines(format!("{start}{after}      - wait: bg\n")), ["13"]);
+}
+
+#[test]
+fn a_wait_all_does_not_cover_what_a_sequence_beside_it_starts() {
+    let start = "          - sequential:\n              - id: bg\n                run: echo a\n                background: true\n";
+    let wait = "          - sequential:\n              - wait-all:\n";
+    let read = "      - run: echo ${{ steps.bg.outputs.x }}\n";
+    let count =
+        |text: String| lint_steps(WF, &text).iter().filter(|e| e.contains("background-step-not-waited")).count();
+    let group = "      - parallel:\n";
+    let end = "      - wait-all:\n";
+    // the order in which the branches are written does not matter
+    assert_eq!(count(format!("{group}{start}{wait}{read}{end}")), 1);
+    assert_eq!(count(format!("{group}{wait}{start}{read}{end}")), 1);
+    // what runs since before the group is covered, and so is what the sequence itself starts
+    let before = "      - id: bg\n        run: echo a\n        background: true\n";
+    assert_eq!(count(format!("{before}{group}{wait}{read}")), 0);
+    assert_eq!(count(format!("{group}{start}              - wait-all:\n{read}")), 0);
+}
+
+#[test]
+fn arbitre_run_refuses_the_syntax_of_depot() {
+    for text in [
+        EXAMPLE.replace("no_such_property", "sha"),
+        "      - run: echo ok\n        if: depot.actor.kind == 'user'\n".to_string(),
+    ] {
+        let d = repo(&[(".github/arbitre.yaml", DEPOT), (WF, &steps(&text))]);
+        let (code, _, err) = common::run::run_main(d.path(), &["--dry-run", WF]);
+        assert!(code != 0 && err.contains(WF), "{code}: {err}");
+    }
+    let d = repo(&[(".github/arbitre.yaml", DEPOT), (WF, &workflow("CI", "push"))]);
+    let (code, _, err) = common::run::run_main(d.path(), &["--dry-run", WF]);
+    assert_eq!(code, 0, "{err}");
 }

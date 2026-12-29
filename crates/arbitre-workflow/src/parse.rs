@@ -1480,17 +1480,21 @@ impl<'a> Parser<'a> {
         if !n.content.chunks(2).any(|kv| go_to_lower(&kv[0].value) == "retries") {
             self.error(n, "\"retries\" is required in \"retry\" section");
         }
-        if let (Some(d), Some(max)) = (&ret.delay_seconds, &ret.max_delay_seconds)
-            && d.expression.is_none()
-            && max.expression.is_none()
-            && d.value > max.value
+        // Depot fills in the defaults of the omitted keys before it compares them; an expression is not known here
+        let value = |f: &Option<Float>, default: f64| match f {
+            Some(f) => f.expression.is_none().then_some(f.value),
+            None => Some(default),
+        };
+        if let Some(pos) = ret.delay_seconds.as_ref().or(ret.max_delay_seconds.as_ref()).map(|f| f.pos)
+            && let (Some(d), Some(max)) = (value(&ret.delay_seconds, 5.0), value(&ret.max_delay_seconds, 60.0))
+            && d > max
         {
             let m = format!(
-                "\"delay-seconds\" of \"retry\" must not be greater than \"max-delay-seconds\": {} > {}",
-                go_format_float(d.value),
-                go_format_float(max.value)
+                "\"delay-seconds\" of \"retry\" must not be greater than \"max-delay-seconds\": {} > {}. the defaults are 5 and 60",
+                go_format_float(d),
+                go_format_float(max)
             );
-            self.error_at(d.pos, m);
+            self.error_at(pos, m);
         }
         ret
     }

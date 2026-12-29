@@ -387,7 +387,7 @@ steps:
 - [`retry:`](https://depot.dev/docs/ci/how-to-guides/retry-steps) is allowed on a `run:` step, as a number or a mapping, and its values are checked against the ranges that Depot accepts. Depot rejects it on a `uses:` step, and so does arbitre.
 - The [`depot` context](https://depot.dev/docs/ci/how-to-guides/manage-workflow-runs) has `actor` and `triggering_actor`, each with `kind`, `id`, `email` and `name`. Other properties of it are not reported, because Depot may add some.
 
-`arbitre run` knows neither this syntax nor the `depot` context, and refuses a workflow that uses them.
+`arbitre run` knows neither this syntax nor the `depot` context, and refuses a workflow that uses them. As with any other finding, `--no-lint`, or a configuration that turns off or ignores `undefined-property`, lets the `depot` context through, and it is then empty.
 
 The Actions lock file, Dependabot and `arbitre run WORKFLOW` with a bare name are about `.github/workflows` only.
 

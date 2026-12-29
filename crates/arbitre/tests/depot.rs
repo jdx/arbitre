@@ -460,6 +460,7 @@ fn a_wait_all_does_not_cover_what_a_sequence_beside_it_starts() {
     assert_eq!(count(format!("{group}{start}              - wait-all:\n{read}")), 0);
 }
 
+#[cfg(all(feature = "run", feature = "http"))]
 #[test]
 fn arbitre_run_refuses_the_syntax_of_depot() {
     for text in [

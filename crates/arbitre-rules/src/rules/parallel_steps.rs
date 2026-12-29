@@ -127,6 +127,7 @@ impl RuleParallelSteps {
                     check(Some(&i.value), false);
                 }
             }
+            Some(Exec::Parallel(e)) => check(e.fail_fast.as_ref().and_then(|b| b.expression.as_ref()), false),
             _ => {}
         }
     }

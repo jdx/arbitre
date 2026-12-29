@@ -396,3 +396,17 @@ fn a_new_github_workflow_has_the_syntax_of_github() {
     assert_eq!(count(".depot/workflows/new.yml"), 0);
     assert_eq!(count("<stdin>"), 0);
 }
+
+#[test]
+fn fail_fast_and_retry_read_the_results_of_background_steps() {
+    let run = |wait: &str| {
+        let text = format!(
+            "      - id: bg\n        run: echo a\n        background: true\n{wait}      - fail-fast: ${{{{ steps.bg.conclusion == 'success' }}}}\n        parallel:\n          - run: echo b\n      - run: echo c\n        retry: ${{{{ steps.bg.outputs.n }}}}\n      - wait-all:\n"
+        );
+        let mut got = lint_steps(WF, &text);
+        got.retain(|e| e.contains("background-step-not-waited"));
+        got.iter().map(|e| e.split(':').next().unwrap().to_string()).collect::<Vec<_>>()
+    };
+    assert_eq!(run(""), ["11", "15"]);
+    assert_eq!(run("      - wait: bg\n"), Vec::<String>::new());
+}

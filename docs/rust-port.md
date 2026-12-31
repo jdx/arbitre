@@ -706,7 +706,9 @@ Secrets of the repository used by release-plz.yaml:
 
 - `RELEASE_PLZ_TOKEN`: a token with `contents: write` and `pull-requests: write`. Release pull requests made with the
   token of the run would not run CI, and communique cannot find a draft release by its tag with that token.
-- `ANTHROPIC_API_KEY`: for communique.
+
+communique signs in to Claude through GitHub OIDC, with the repository variables `ANTHROPIC_FEDERATION_RULE_ID` and
+`ANTHROPIC_ORGANIZATION_ID`.
 
 No crates.io token is stored: the token comes from OIDC.
 

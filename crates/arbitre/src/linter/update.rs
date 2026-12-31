@@ -977,7 +977,10 @@ impl Updater<'_> {
             return Ok(Some(Outcome::unverified(msg)));
         }
 
-        let pin = self.pol.freeze || pinned;
+        // The Actions lock file has the commit of a tag, and the relock after the update writes the new one. It does not
+        // record reusable workflows.
+        let locked = self.locked && r.kind == UsesKind::Action;
+        let pin = pinned || (self.pol.freeze && !locked);
         let target = match &sel {
             Some(s) => s.clone(),
             None => Selection { tag: cur_tag.clone(), sha: cur_sha.clone(), ver: cur.clone().unwrap_or_default() },
@@ -1036,13 +1039,6 @@ impl Updater<'_> {
             && target.ver.compare(c) < 0
         {
             return Ok(held_note()); // never a downgrade
-        }
-
-        if self.locked && r.kind == UsesKind::Action {
-            return Ok(Some(Outcome::unverified(format!(
-                "{name}: {} can be updated, but the workflow is listed in {ACTIONS_LOCK_PATH}, which pins the version: add the entry with `gh actions-lock` instead",
-                r.reference
-            ))));
         }
 
         let edit = match build_update_edit(s, v, &new_ref, &new_ver, pin, cur.is_some()) {

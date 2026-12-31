@@ -1,6 +1,6 @@
 [package]
 name = "arbitre-shell"
-version = "0.0.3"
+version = "0.0.4"
 description = "Internal crate of arbitre: analysis of run scripts. No stability promise"
 edition.workspace = true
 rust-version.workspace = true

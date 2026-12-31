@@ -874,7 +874,8 @@ fn apply_relocks_a_written_workflow_when_the_output_fails() {
         let path = dir.join(".github/workflows/ci.yaml");
         std::fs::write(&path, wf(uses)).unwrap();
         std::fs::write(dir.join(".github/workflows/actions.lock"), "{}\n").unwrap();
-        let l = linter_in(&dir, standard_client(), "{{ nope }}", Output::discard(), Output::discard());
+        // A Go template of v2 is a usage error, other templates are not
+        let l = linter_in(&dir, standard_client(), "{{ allKinds[0].nope }}", Output::discard(), Output::discard());
         let ran = Arc::new(AtomicUsize::new(0));
         let ran2 = ran.clone();
         let relock: Option<arbitre::linter::update::RelockFn> = Some(Box::new(move |_: &str| {
@@ -884,6 +885,7 @@ fn apply_relocks_a_written_workflow_when_the_output_fails() {
         let err = l.update(&[], UpdateOptions { relock, ..opts(UpdateMode::Apply) }).unwrap_err();
         assert!(err.message.contains("nope"), "{err}");
         assert_eq!(err.message.contains("boom"), relocks == 1, "{err}");
+        assert_eq!(err.usage, relocks == 0, "a failed relock is not a usage error: {err}");
         assert_eq!(ran.load(Ordering::SeqCst), relocks);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), wf("example/action@v1.5.0"));
     }

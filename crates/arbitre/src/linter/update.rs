@@ -526,6 +526,8 @@ impl Linter {
     fn relock_after(&self, mut e: LintError, roots: &[String], uo: &UpdateOptions) -> LintError {
         if let Err(relock) = self.relock(roots, uo) {
             e.message.push_str(&format!("\n{}", relock.message));
+            // The lock file is behind the workflows, which is more than a wrong option
+            e.usage = false;
         }
         e
     }

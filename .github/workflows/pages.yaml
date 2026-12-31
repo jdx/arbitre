@@ -33,7 +33,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          min_version: 2026.12.22
+          min_version: 2026.12.23
       # Builds the playground wasm from crates/arbitre-wasm (Rust from the runner, the wasm32 target and wasm-bindgen
       # from the docs:wasm task), installs the npm dependencies and runs `vitepress build`
       - run: mise run docs:build

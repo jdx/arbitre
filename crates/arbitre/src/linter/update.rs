@@ -84,6 +84,8 @@ pub struct UpdateOptions {
     pub action_rules: Vec<String>,
     /// The clock, for tests.
     pub now: Option<SystemTime>,
+    /// Leaves the Actions lock file as it is, for a caller that relocks it itself.
+    pub no_relock: bool,
     /// Runs `gh actions-lock --relock` in a repository root, for tests. `None` runs gh.
     pub relock: Option<RelockFn>,
 }
@@ -526,12 +528,17 @@ impl Linter {
     fn relock_after(&self, mut e: LintError, roots: &[String], uo: &UpdateOptions) -> LintError {
         if let Err(relock) = self.relock(roots, uo) {
             e.message.push_str(&format!("\n{}", relock.message));
+            // The lock file is behind the workflows, which is more than a wrong option
+            e.usage = false;
         }
         e
     }
 
     /// `relock`: runs the relock in every root that has a lock file. It runs even when no reference changed.
     fn relock(&self, roots: &[String], uo: &UpdateOptions) -> Result<(), LintError> {
+        if uo.no_relock {
+            return Ok(());
+        }
         let locked = relock_roots(roots).map_err(LintError::new)?;
         let mut errs = Vec::new();
         for r in &locked {

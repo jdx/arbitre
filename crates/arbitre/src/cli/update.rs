@@ -73,6 +73,10 @@ pub struct UpdateArgs {
     #[usage(long, value_name = "RULE", allow_hyphen_values, help_heading = "Which references", display_order = 12)]
     pub action_rule: Vec<String>,
 
+    /// With --apply, leave .github/workflows/actions.lock as it is. Relock it yourself afterwards
+    #[usage(long, bool_value, help_heading = "Actions lock file", display_order = 13)]
+    pub no_relock: bool,
+
     #[usage(flatten)]
     pub common: Common,
 
@@ -91,6 +95,9 @@ impl Command<'_> {
         if [a.check, a.diff, a.apply].iter().filter(|b| **b).count() > 1 {
             return fail("--check, --diff and --apply cannot be combined".to_string());
         }
+        if a.no_relock && !a.apply {
+            return fail("--no-relock can be used only with --apply".to_string());
+        }
         if a.pin_only && (a.min_age.is_some() || !a.branch_to_tag.is_empty()) {
             return fail(
                 "--pin-only keeps the version, so --min-age and --branch-to-tag have nothing to do".to_string(),
@@ -99,6 +106,7 @@ impl Command<'_> {
 
         let mut uo = UpdateOptions {
             pin_only: a.pin_only,
+            no_relock: a.no_relock,
             branch_to_tag: a.branch_to_tag,
             include_tags: a.include_tag,
             exclude_tags: a.exclude_tag,

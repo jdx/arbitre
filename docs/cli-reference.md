@@ -327,6 +327,9 @@ It is separate from --fix: it changes dependencies, not lint findings. Without F
 - **`--exclude-action <REGEX>`** — Leave out actions whose name matches. Repeatable
 - **`--action-rule <RULE>`** — REGEX=ignore or REGEX=cooldown:DAYS, matched against 'owner/repo@ref # comment'. The first rule that matches applies. Repeatable
 
+### Actions lock file
+- **`--no-relock`** — With --apply, leave .github/workflows/actions.lock as it is. Relock it yourself afterwards
+
 ### General
 - **`-h --help`** — Show this help and exit
 - **`-v --verbose`** — Print verbose logs to stderr

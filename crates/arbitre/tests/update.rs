@@ -662,6 +662,7 @@ fn command_usage() {
         // The options of the linter that update has no use for are not options of update
         (&["update", "--fix"], "unexpected argument '--fix'"),
         (&["update", "--pin-only", "--min-age=3"], "--pin-only"),
+        (&["update", "--diff", "--no-relock"], "--no-relock can be used only with --apply"),
         (&["update", "--action-rule=x"], "--action-rule"),
         (&["update", "--include-tag=v{1"], "--include-tag"),
         (&["update", "--exclude-action=("], "--exclude-action"),
@@ -874,7 +875,8 @@ fn apply_relocks_a_written_workflow_when_the_output_fails() {
         let path = dir.join(".github/workflows/ci.yaml");
         std::fs::write(&path, wf(uses)).unwrap();
         std::fs::write(dir.join(".github/workflows/actions.lock"), "{}\n").unwrap();
-        let l = linter_in(&dir, standard_client(), "{{ nope }}", Output::discard(), Output::discard());
+        // A Go template of v2 is a usage error, other templates are not
+        let l = linter_in(&dir, standard_client(), "{{ allKinds[0].nope }}", Output::discard(), Output::discard());
         let ran = Arc::new(AtomicUsize::new(0));
         let ran2 = ran.clone();
         let relock: Option<arbitre::linter::update::RelockFn> = Some(Box::new(move |_: &str| {
@@ -884,9 +886,26 @@ fn apply_relocks_a_written_workflow_when_the_output_fails() {
         let err = l.update(&[], UpdateOptions { relock, ..opts(UpdateMode::Apply) }).unwrap_err();
         assert!(err.message.contains("nope"), "{err}");
         assert_eq!(err.message.contains("boom"), relocks == 1, "{err}");
+        assert_eq!(err.usage, relocks == 0, "a failed relock is not a usage error: {err}");
         assert_eq!(ran.load(Ordering::SeqCst), relocks);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), wf("example/action@v1.5.0"));
     }
+}
+
+#[test]
+fn no_relock_updates_a_locked_workflow_and_leaves_the_lock_file() {
+    let dir = repository("");
+    let path = dir.join(".github/workflows/ci.yaml");
+    let lock = dir.join(".github/workflows/actions.lock");
+    let text = "version: 'v0.0.3'\nworkflows:\n    '.github/workflows/ci.yaml':\n        - 'example/action@v1.3.0'\n";
+    std::fs::write(&path, wf("example/action@v1.3.0")).unwrap();
+    std::fs::write(&lock, text).unwrap();
+    let l = linter_in(&dir, standard_client(), "oneline", Output::discard(), Output::discard());
+    let relock: Option<arbitre::linter::update::RelockFn> = Some(Box::new(|_: &str| panic!("relocked")));
+    let uo = UpdateOptions { no_relock: true, freeze: Some(true), relock, ..opts(UpdateMode::Apply) };
+    l.update(&[], uo).unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), wf("example/action@v1.5.0"));
+    assert_eq!(std::fs::read_to_string(&lock).unwrap(), text);
 }
 
 fn lock_root() -> PathBuf {

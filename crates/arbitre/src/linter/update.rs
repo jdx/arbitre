@@ -407,6 +407,7 @@ impl Linter {
 
         let mut res = UpdateResult::default();
         let mut diff = String::new();
+        let mut writes = Vec::new();
         for (r, fw) in results.iter().zip(&work) {
             let mut edits = Vec::new();
             for e in &r.errs {
@@ -433,8 +434,14 @@ impl Linter {
             let name = r.path.replace(std::path::MAIN_SEPARATOR, "/");
             diff.push_str(&arbitre_fix::unified_diff(&format!("a/{name}"), &format!("b/{name}"), &fw.src, &next));
             res.files.push(r.file.clone());
-            if uo.mode == UpdateMode::Apply {
-                arbitre_fix::write::write_file_unchanged(&r.file, &fw.src, &next).map_err(LintError::new)?;
+            writes.push((&r.file, &fw.src, next));
+        }
+        if uo.mode != UpdateMode::Apply {
+            writes.clear();
+        }
+        for (i, (file, src, next)) in writes.iter().enumerate() {
+            if let Err(e) = arbitre_fix::write::write_file_unchanged(file, src, next).map_err(LintError::new) {
+                return Err(if i > 0 { self.relock_after(e, &roots, &uo) } else { e });
             }
         }
         res.diff = diff;
@@ -455,7 +462,9 @@ impl Linter {
                 ..r.clone()
             })
             .collect();
-        self.printer.print(&mut out, &shown, &self.run_info()).map_err(LintError::from)?;
+        if let Err(e) = self.printer.print(&mut out, &shown, &self.run_info()).map_err(LintError::from) {
+            return Err(if writes.is_empty() { e } else { self.relock_after(e, &roots, &uo) });
+        }
         self.report_changed_note();
         self.print_update_summary(&res, uo.mode);
         if uo.mode == UpdateMode::Apply {
@@ -511,6 +520,14 @@ impl Linter {
             return Err(LintError::new(format!("no workflow or action file was found in {}", go_quote(p.root_dir()))));
         }
         Ok((files, p))
+    }
+
+    /// The error of an update that failed after it wrote a file, once the lock file follows what was written.
+    fn relock_after(&self, mut e: LintError, roots: &[String], uo: &UpdateOptions) -> LintError {
+        if let Err(relock) = self.relock(roots, uo) {
+            e.message.push_str(&format!("\n{}", relock.message));
+        }
+        e
     }
 
     /// `relock`: runs the relock in every root that has a lock file. It runs even when no reference changed.

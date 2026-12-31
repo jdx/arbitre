@@ -867,6 +867,28 @@ fn freeze_pins_an_action_file_of_a_locked_workflow() {
     }
 }
 
+#[test]
+fn apply_relocks_a_written_workflow_when_the_output_fails() {
+    for (uses, relocks) in [("example/action@v1.3.0", 1), ("example/action@v1.5.0", 0)] {
+        let dir = repository("");
+        let path = dir.join(".github/workflows/ci.yaml");
+        std::fs::write(&path, wf(uses)).unwrap();
+        std::fs::write(dir.join(".github/workflows/actions.lock"), "{}\n").unwrap();
+        let l = linter_in(&dir, standard_client(), "{{ nope }}", Output::discard(), Output::discard());
+        let ran = Arc::new(AtomicUsize::new(0));
+        let ran2 = ran.clone();
+        let relock: Option<arbitre::linter::update::RelockFn> = Some(Box::new(move |_: &str| {
+            ran2.fetch_add(1, Ordering::SeqCst);
+            Err("boom".to_string())
+        }));
+        let err = l.update(&[], UpdateOptions { relock, ..opts(UpdateMode::Apply) }).unwrap_err();
+        assert!(err.message.contains("nope"), "{err}");
+        assert_eq!(err.message.contains("boom"), relocks == 1, "{err}");
+        assert_eq!(ran.load(Ordering::SeqCst), relocks);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), wf("example/action@v1.5.0"));
+    }
+}
+
 fn lock_root() -> PathBuf {
     let dir = repository("");
     std::fs::write(dir.join(".github/workflows/actions.lock"), "").unwrap();

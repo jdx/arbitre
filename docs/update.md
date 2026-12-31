@@ -69,6 +69,8 @@ A workflow that `.github/workflows/actions.lock` lists is updated like any other
 
 When `.github/workflows/actions.lock` exists, `--apply` ends by running `gh actions-lock --relock` from the repository root, so the lock file follows the workflows. It runs even when no reference changed, which refreshes mutable references. The [gh-actions-lock](https://github.com/github/gh-actions-lock) extension writes the file; `arbitre` does not, except that `arbitre --fix` removes the entries nothing uses (see [the rule `actions-lock`](./checks.md#check-actions-lock)). Without `--apply` (the listing, `--check` and `--diff`) nothing runs. If `gh` or the extension is missing, or the relock fails, `update` prints the error and exits `3`; the workflow edits are already written.
 
+`--no-relock` leaves the lock file as it is. It is for a tool that calls `arbitre update` and relocks by itself, for example once after several updates. Until then the lock file is behind the workflows.
+
 ## Options
 
 | Option | Config key | Effect |
@@ -76,6 +78,7 @@ When `.github/workflows/actions.lock` exists, `--apply` ends by running `gh acti
 | `--check` | | Exit 1 when a reference has an update, breaks the policy or cannot be verified. |
 | `--diff` | | Print the changes as a unified diff. |
 | `--apply` | | Write the changes. Then, when `.github/workflows/actions.lock` exists, run `gh actions-lock --relock`. |
+| `--no-relock` | | With `--apply`, do not run `gh actions-lock --relock`. |
 | `--min-age DAYS` | `update.cooldown-days` | The age a release must have. `0` turns the cooldown off. |
 | `--freeze` | `update.freeze` | Pin to the commit SHA with a version comment. |
 | `--pin-only` | | Pin the referenced release without upgrading it. |

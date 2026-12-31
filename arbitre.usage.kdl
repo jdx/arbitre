@@ -368,6 +368,7 @@ It is separate from --fix: it changes dependencies, not lint findings. Without F
     flag --action-rule help="REGEX=ignore or REGEX=cooldown:DAYS, matched against 'owner/repo@ref # comment'. The first rule that matches applies. Repeatable" var=#true help_heading="Which references" display_order=12 allow_hyphen_values=#true {
         arg <RULE>
     }
+    flag --no-relock help="With --apply, leave .github/workflows/actions.lock as it is. Relock it yourself afterwards" help_heading="Actions lock file" display_order=13 bool_value=#true
     use common
     arg "[FILES]..." help="The workflows and composite actions to update"
     complete files type=path

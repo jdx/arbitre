@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.4](https://github.com/jdx/arbitre/compare/arbitre-config-v0.0.3...arbitre-config-v0.0.4) - 2026-12-31
+
+### Added
+
+- *(parser)* accept the step syntax of Depot CI with platform: depot ([#498](https://github.com/jdx/arbitre/pull/498))
+- *(config)* lint the workflows of .depot/workflows with platform: depot ([#495](https://github.com/jdx/arbitre/pull/495))
+
+### Fixed
+
+- *(rules)* read unquoted timestamps in called workflows and actions as strings ([#496](https://github.com/jdx/arbitre/pull/496))
+
+### Other
+
+- *(release)* update the version to 3.2.0 in the download script, action.yml and the docs
+
 ## [0.0.3](https://github.com/jdx/arbitre/compare/arbitre-config-v0.0.2...arbitre-config-v0.0.3) - 2026-12-26
 
 ### Added

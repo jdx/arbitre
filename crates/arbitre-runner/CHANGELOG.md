@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.4](https://github.com/jdx/arbitre/compare/arbitre-runner-v0.0.3...arbitre-runner-v0.0.4) - 2026-12-31
+
+### Other
+
+- *(runner)* support nonstandard sleep paths and color terminals ([#482](https://github.com/jdx/arbitre/pull/482))
+- *(release)* update the version to 3.2.0 in the download script, action.yml and the docs
+
 ## [0.0.3](https://github.com/jdx/arbitre/compare/arbitre-runner-v0.0.2...arbitre-runner-v0.0.3) - 2026-12-26
 
 ### Added

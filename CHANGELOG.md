@@ -1,5 +1,20 @@
 # Changelog
 
+## [3.3.0](https://github.com/jdx/arbitre/compare/v3.2.0...v3.3.0) - 2026-12-31
+
+### Added
+
+- *(update)* add --no-relock to leave actions.lock to the caller ([#511](https://github.com/jdx/arbitre/pull/511))
+- *(update)* update the actions of workflows that actions.lock lists ([#510](https://github.com/jdx/arbitre/pull/510))
+- *(parser)* accept the step syntax of Depot CI with platform: depot ([#498](https://github.com/jdx/arbitre/pull/498))
+- *(config)* lint the workflows of .depot/workflows with platform: depot ([#495](https://github.com/jdx/arbitre/pull/495))
+
+### Other
+
+- *(deps)* update usage to v8 ([#501](https://github.com/jdx/arbitre/pull/501))
+- *(run)* use the installed Node.js in the JavaScript action test ([#481](https://github.com/jdx/arbitre/pull/481))
+- *(release)* update the version to 3.2.0 in the download script, action.yml and the docs
+
 ## [3.2.0](https://github.com/jdx/arbitre/compare/v3.1.0...v3.2.0) - 2026-12-26
 
 ### Added

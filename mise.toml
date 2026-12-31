@@ -1,4 +1,4 @@
-min_version = "2026.9.7"
+min_version = "2026.12.22"
 
 [tools]
 # arbitre builds through mbx, the `cargo` wrapper below. Rust itself comes from rustup locally and from the runner
@@ -13,52 +13,26 @@ uv = "latest"
 gh-actions-lock = "latest"
 "pipx:pyflakes" = "4.0.3"
 
-# Update pull requests, opened by .github/workflows/dependency-updates.yaml.
+# Update pull requests, opened by .github/workflows/dependency-updates.yaml. The
+# groups below change the shared ones or come before them.
 [upgrade_prs]
-minimum_release_age = "7d"
+extends = "git::https://github.com/jdx/workflows.git//upgrade-prs.toml"
 
 # `mise run upstream:update` updates the excluded tools: each has to have the
 # version of its submodule in .gitmodules, which upstream:check verifies.
 [upgrade_prs.groups.tools]
-tools = ["*"]
 exclude_tools = ["pipx:pyflakes", "shellcheck", "zizmor"]
-bump = true
-automerge = true
+
+# Most Dockerfiles here are test data, which has to stay as it is.
+[upgrade_prs.groups.docker]
+enabled = false
 
 # Waits for review: the docs:wasm task pins the wasm-bindgen command, which has to
 # have the version of the crate.
 [upgrade_prs.groups.wasm-bindgen]
 cargo = ["wasm-bindgen"]
 bump = true
-
-# Crates jdx releases need no waiting period. This group also runs daily.
-[upgrade_prs.groups.cargo-jdx]
-cargo = ["*"]
-source_urls = ["https://github.com/jdx/*"]
-bump = true
-breaking = "separate"
-minimum_release_age = "0s"
-automerge = true
-
-[upgrade_prs.groups.cargo]
-cargo = ["*"]
-bump = true
-breaking = "separate"
-automerge = true
-
-[upgrade_prs.groups.docs]
-dir = "docs"
-npm = ["*"]
-bump = true
-breaking = "separate"
-automerge = true
-
-[upgrade_prs.groups.github-actions]
-github-actions = ["*"]
-age_exclude = ["jdx/workflows"]
-bump = true
-breaking = "separate"
-automerge = true
+automerge = false
 
 [wrappers.cargo]
 command = "mbx"

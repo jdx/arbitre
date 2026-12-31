@@ -29,6 +29,8 @@ jobs:
       # upstream manager, and mbx, the `cargo` wrapper. Installing mbx from mise.lock puts it on PATH for the
       # mr-boxington action, so the action and the wrapper use one mbx. Rust comes from the runner.
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          min_version: 2026.12.22
       - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
       # crates/arbitre/tests/golden.rs and the other harnesses compare the findings with the golden files of testdata
       - name: Test
@@ -52,6 +54,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          min_version: 2026.12.22
       - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
       # Builds the playground from crates/arbitre-wasm, then runs the playground tests against it (the permalinks
       # in docs/checks.md etc.)
@@ -69,6 +73,7 @@ jobs:
       # runner.
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
+          min_version: 2026.12.22
           install_args: mr-boxington
           cache: false
       - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
@@ -86,6 +91,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          min_version: 2026.12.22
       - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
       - run: rustup component add clippy rustfmt
       # rustfmt, clippy, shellcheck, the workflows of this repository, and docs/rules.md, schema/*.json, the

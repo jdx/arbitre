@@ -365,7 +365,9 @@ impl Linter {
                     "update reads the releases from GitHub, so the online checks must be on (do not pass --no-online)",
                 ));
             };
-            let locked = p.as_ref().is_some_and(|p| self.lock_lists_workflow(Some(p), file));
+            // Workflows that are not locked, and other repositories, can run an action file too, so the lock file does
+            // not replace a pin there.
+            let locked = !self.is_action_file(file) && self.lock_lists_workflow(p.as_deref(), file);
             let u = Updater { sess: &sess, pol: &pol, now, locked };
             let sites = find_update_sites(&src).map_err(|e| LintError::new(format!("{file}: {e}")))?;
             let mut errs = Vec::new();
@@ -405,6 +407,7 @@ impl Linter {
 
         let mut res = UpdateResult::default();
         let mut diff = String::new();
+        let mut writes = Vec::new();
         for (r, fw) in results.iter().zip(&work) {
             let mut edits = Vec::new();
             for e in &r.errs {
@@ -431,8 +434,14 @@ impl Linter {
             let name = r.path.replace(std::path::MAIN_SEPARATOR, "/");
             diff.push_str(&arbitre_fix::unified_diff(&format!("a/{name}"), &format!("b/{name}"), &fw.src, &next));
             res.files.push(r.file.clone());
-            if uo.mode == UpdateMode::Apply {
-                arbitre_fix::write::write_file_unchanged(&r.file, &fw.src, &next).map_err(LintError::new)?;
+            writes.push((&r.file, &fw.src, next));
+        }
+        if uo.mode != UpdateMode::Apply {
+            writes.clear();
+        }
+        for (i, (file, src, next)) in writes.iter().enumerate() {
+            if let Err(e) = arbitre_fix::write::write_file_unchanged(file, src, next).map_err(LintError::new) {
+                return Err(if i > 0 { self.relock_after(e, &roots, &uo) } else { e });
             }
         }
         res.diff = diff;
@@ -453,7 +462,9 @@ impl Linter {
                 ..r.clone()
             })
             .collect();
-        self.printer.print(&mut out, &shown, &self.run_info()).map_err(LintError::from)?;
+        if let Err(e) = self.printer.print(&mut out, &shown, &self.run_info()).map_err(LintError::from) {
+            return Err(if writes.is_empty() { e } else { self.relock_after(e, &roots, &uo) });
+        }
         self.report_changed_note();
         self.print_update_summary(&res, uo.mode);
         if uo.mode == UpdateMode::Apply {
@@ -509,6 +520,14 @@ impl Linter {
             return Err(LintError::new(format!("no workflow or action file was found in {}", go_quote(p.root_dir()))));
         }
         Ok((files, p))
+    }
+
+    /// The error of an update that failed after it wrote a file, once the lock file follows what was written.
+    fn relock_after(&self, mut e: LintError, roots: &[String], uo: &UpdateOptions) -> LintError {
+        if let Err(relock) = self.relock(roots, uo) {
+            e.message.push_str(&format!("\n{}", relock.message));
+        }
+        e
     }
 
     /// `relock`: runs the relock in every root that has a lock file. It runs even when no reference changed.
@@ -977,7 +996,10 @@ impl Updater<'_> {
             return Ok(Some(Outcome::unverified(msg)));
         }
 
-        let pin = self.pol.freeze || pinned;
+        // The Actions lock file has the commit of a tag, and the relock after the update writes the new one. It does not
+        // record reusable workflows.
+        let locked = self.locked && r.kind == UsesKind::Action;
+        let pin = pinned || (self.pol.freeze && !locked);
         let target = match &sel {
             Some(s) => s.clone(),
             None => Selection { tag: cur_tag.clone(), sha: cur_sha.clone(), ver: cur.clone().unwrap_or_default() },
@@ -1036,13 +1058,6 @@ impl Updater<'_> {
             && target.ver.compare(c) < 0
         {
             return Ok(held_note()); // never a downgrade
-        }
-
-        if self.locked && r.kind == UsesKind::Action {
-            return Ok(Some(Outcome::unverified(format!(
-                "{name}: {} can be updated, but the workflow is listed in {ACTIONS_LOCK_PATH}, which pins the version: add the entry with `gh actions-lock` instead",
-                r.reference
-            ))));
         }
 
         let edit = match build_update_edit(s, v, &new_ref, &new_ver, pin, cur.is_some()) {

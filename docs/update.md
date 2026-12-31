@@ -48,13 +48,24 @@ Before it updates a pinned reference, `update` verifies it: a tag of the reposit
 
 The edit changes only the ref and the version in the comment. The rest of the comment, the quotes, the indentation and the line endings stay. A comment such as `# v1` that is still true for the new version is kept. A line it cannot edit without guessing (a comment that names no version, or other content after the value) is reported and left as it is.
 
-A workflow that the [Actions lock file](./checks.md#check-actions-lock) lists is not rewritten with a commit SHA, because that can fail the lock check. `update` reports the update and tells you to add the entry with `gh actions-lock`.
+In a workflow that the [Actions lock file](#the-actions-lock-file) lists, an action with a tag keeps a tag, also with `--freeze` and `--pin-only`: the lock file has its commit.
 
 ## Branches
 
 `--branch-to-tag REGEX` converts a reference whose ref is a branch matching the expression, such as `@main`, to the latest eligible release. With `--freeze` it is pinned to the commit of that release. Branch references that do not match are left alone.
 
 ## The Actions lock file
+
+A workflow that `.github/workflows/actions.lock` lists is updated like any other, but its actions keep their tags, whatever `freeze` says, because the lock file has the commits:
+
+```yaml
+# before
+- uses: actions/checkout@v6.0.2
+# after, with the new commit in actions.lock
+- uses: actions/checkout@v7.0.1
+```
+
+`--freeze` still pins calls of reusable workflows to a commit, because the lock file does not record them. It also pins the actions in an action file (`action.yml`), because workflows that are not locked, and other repositories, can run it too. An action that is already at a commit SHA gets the new commit SHA; the relock may then replace it with its tag.
 
 When `.github/workflows/actions.lock` exists, `--apply` ends by running `gh actions-lock --relock` from the repository root, so the lock file follows the workflows. It runs even when no reference changed, which refreshes mutable references. The [gh-actions-lock](https://github.com/github/gh-actions-lock) extension writes the file; `arbitre` does not, except that `arbitre --fix` removes the entries nothing uses (see [the rule `actions-lock`](./checks.md#check-actions-lock)). Without `--apply` (the listing, `--check` and `--diff`) nothing runs. If `gh` or the extension is missing, or the relock fails, `update` prints the error and exits `3`; the workflow edits are already written.
 

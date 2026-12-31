@@ -781,6 +781,114 @@ fn apply_reports_a_relock_failure() {
     assert!(err.message.contains(&ran[0]), "the failing root is named: {err}");
 }
 
+/// Runs the update of a workflow which the lock file lists, and returns the result, the workflow afterwards and how often
+/// it relocked. The relock sees the updated workflow.
+fn run_locked(uses: &str, uo: UpdateOptions) -> (UpdateResult, String, usize) {
+    let dir = repository("");
+    let path = dir.join(".github/workflows/ci.yaml");
+    std::fs::write(&path, wf(uses)).unwrap();
+    let lock = "version: 'v0.0.3'\nworkflows:\n    '.github/workflows/ci.yaml':\n        - 'example/action@v1.3.0'\ndependencies: {}\n";
+    std::fs::write(dir.join(".github/workflows/actions.lock"), lock).unwrap();
+    let l = linter_in(&dir, standard_client(), "oneline", Output::discard(), Output::discard());
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let (seen2, path2) = (seen.clone(), path.clone());
+    let relock = move |_: &str| {
+        seen2.lock().unwrap().push(std::fs::read_to_string(&path2).unwrap());
+        Ok(())
+    };
+    let res = l.update(&[], UpdateOptions { relock: Some(Box::new(relock)), ..uo }).unwrap();
+    let after = std::fs::read_to_string(&path).unwrap();
+    let seen = seen.lock().unwrap();
+    assert!(seen.iter().all(|s| *s == after), "{seen:?}");
+    (res, after, seen.len())
+}
+
+#[test]
+fn a_locked_action_keeps_its_tag() {
+    let freeze = |mode| UpdateOptions { freeze: Some(true), ..opts(mode) };
+    for uo in [opts(UpdateMode::Apply), freeze(UpdateMode::Apply)] {
+        let (res, after, relocks) = run_locked("example/action@v1.3.0", uo);
+        assert_eq!(after, wf("example/action@v1.5.0"));
+        assert_eq!((res.updates, res.violations, relocks), (1, 0, 1));
+    }
+    // A version in the comment follows the tag
+    let (_, after, _) = run_locked("example/action@v1.3.0 # v1.3.0 (see #12)", freeze(UpdateMode::Apply));
+    assert_eq!(after, wf("example/action@v1.5.0 # v1.5.0 (see #12)"));
+    // The preview writes nothing and has the tag
+    let (res, after, relocks) = run_locked("example/action@v1.3.0", freeze(UpdateMode::Diff));
+    assert_eq!((after, relocks), (wf("example/action@v1.3.0"), 0));
+    assert!(res.diff.contains("+      - uses: example/action@v1.5.0\n"), "{}", res.diff);
+    // The lock file is the pin, so there is nothing to pin
+    let pin_only = UpdateOptions { pin_only: true, ..opts(UpdateMode::Apply) };
+    for (uses, uo) in [("example/action@v1.3.0", pin_only), ("example/action@v1.5.0", freeze(UpdateMode::Apply))] {
+        let (res, after, _) = run_locked(uses, uo);
+        assert_eq!((after, res.updates, res.violations), (wf(uses), 0, 0));
+    }
+}
+
+#[test]
+fn a_locked_workflow_keeps_commits_where_the_lock_file_has_none() {
+    let freeze = || UpdateOptions { freeze: Some(true), ..opts(UpdateMode::Apply) };
+    // An action which is at a commit
+    let (res, after, _) = run_locked(&format!("example/action@{SHA_V130} # v1.3.0"), opts(UpdateMode::Apply));
+    assert_eq!(after, wf(&format!("example/action@{SHA_V150} # v1.5.0")));
+    assert_eq!((res.updates, res.violations), (1, 0));
+    // A reusable workflow, which the lock file does not record
+    let dir = repository("");
+    let path = dir.join(".github/workflows/ci.yaml");
+    let call = |r: &str| format!("on: push\njobs:\n  test:\n    uses: example/action/.github/workflows/a.yml@{r}\n");
+    std::fs::write(&path, call("v1.3.0")).unwrap();
+    let lock = "version: 'v0.0.3'\nworkflows:\n    '.github/workflows/ci.yaml':\n        - 'example/action@v1.3.0'\ndependencies: {}\n";
+    std::fs::write(dir.join(".github/workflows/actions.lock"), lock).unwrap();
+    let l = linter_in(&dir, standard_client(), "oneline", Output::discard(), Output::discard());
+    l.update(&[], UpdateOptions { relock: Some(Box::new(|_: &str| Ok(()))), ..freeze() }).unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), call(&format!("{SHA_V150} # v1.5.0")));
+}
+
+#[test]
+fn freeze_pins_an_action_file_of_a_locked_workflow() {
+    // Another workflow, or another repository, can run the action without the lock file
+    for (freeze, want) in [(true, format!("{SHA_V150} # v1.5.0")), (false, "v1.5.0".to_string())] {
+        let dir = repository("");
+        let action = |r: &str| {
+            format!("name: x\ndescription: x\nruns:\n  using: composite\n  steps:\n    - uses: example/action@{r}\n")
+        };
+        let path = dir.join(".github/actions/x/action.yml");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, action("v1.3.0")).unwrap();
+        std::fs::write(dir.join(".github/workflows/ci.yaml"), wf("./.github/actions/x")).unwrap();
+        let lock = "version: 'v0.0.3'\nworkflows:\n    '.github/workflows/ci.yaml':\n        - 'example/action@v1.3.0'\ndependencies: {}\n";
+        std::fs::write(dir.join(".github/workflows/actions.lock"), lock).unwrap();
+        let l = linter_in(&dir, standard_client(), "oneline", Output::discard(), Output::discard());
+        let relock: Option<arbitre::linter::update::RelockFn> = Some(Box::new(|_: &str| Ok(())));
+        let res = l.update(&[], UpdateOptions { freeze: Some(freeze), relock, ..opts(UpdateMode::Apply) }).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), action(&want));
+        assert_eq!((res.updates, res.violations), (1, 0));
+    }
+}
+
+#[test]
+fn apply_relocks_a_written_workflow_when_the_output_fails() {
+    for (uses, relocks) in [("example/action@v1.3.0", 1), ("example/action@v1.5.0", 0)] {
+        let dir = repository("");
+        let path = dir.join(".github/workflows/ci.yaml");
+        std::fs::write(&path, wf(uses)).unwrap();
+        std::fs::write(dir.join(".github/workflows/actions.lock"), "{}\n").unwrap();
+        let l = linter_in(&dir, standard_client(), "{{ nope }}", Output::discard(), Output::discard());
+        let ran = Arc::new(AtomicUsize::new(0));
+        let ran2 = ran.clone();
+        let relock: Option<arbitre::linter::update::RelockFn> = Some(Box::new(move |_: &str| {
+            ran2.fetch_add(1, Ordering::SeqCst);
+            Err("boom".to_string())
+        }));
+        let err = l.update(&[], UpdateOptions { relock, ..opts(UpdateMode::Apply) }).unwrap_err();
+        assert!(err.message.contains("nope"), "{err}");
+        assert_eq!(err.message.contains("boom"), relocks == 1, "{err}");
+        assert_eq!(ran.load(Ordering::SeqCst), relocks);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), wf("example/action@v1.5.0"));
+    }
+}
+
 fn lock_root() -> PathBuf {
     let dir = repository("");
     std::fs::write(dir.join(".github/workflows/actions.lock"), "").unwrap();

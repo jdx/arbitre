@@ -65,7 +65,7 @@ A workflow that `.github/workflows/actions.lock` lists is updated like any other
 - uses: actions/checkout@v7.0.1
 ```
 
-The lock file does not record calls of reusable workflows, so `--freeze` still pins those to a commit. An action that is already at a commit SHA gets the new commit SHA; the relock may then replace it with its tag.
+`--freeze` still pins calls of reusable workflows to a commit, because the lock file does not record them. It also pins the actions in an action file (`action.yml`), because workflows that are not locked, and other repositories, can run it too. An action that is already at a commit SHA gets the new commit SHA; the relock may then replace it with its tag.
 
 When `.github/workflows/actions.lock` exists, `--apply` ends by running `gh actions-lock --relock` from the repository root, so the lock file follows the workflows. It runs even when no reference changed, which refreshes mutable references. The [gh-actions-lock](https://github.com/github/gh-actions-lock) extension writes the file; `arbitre` does not, except that `arbitre --fix` removes the entries nothing uses (see [the rule `actions-lock`](./checks.md#check-actions-lock)). Without `--apply` (the listing, `--check` and `--diff`) nothing runs. If `gh` or the extension is missing, or the relock fails, `update` prints the error and exits `3`; the workflow edits are already written.
 

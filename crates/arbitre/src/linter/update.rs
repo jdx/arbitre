@@ -365,7 +365,9 @@ impl Linter {
                     "update reads the releases from GitHub, so the online checks must be on (do not pass --no-online)",
                 ));
             };
-            let locked = p.as_ref().is_some_and(|p| self.lock_lists_workflow(Some(p), file));
+            // Workflows that are not locked, and other repositories, can run an action file too, so the lock file does
+            // not replace a pin there.
+            let locked = !self.is_action_file(file) && self.lock_lists_workflow(p.as_deref(), file);
             let u = Updater { sess: &sess, pol: &pol, now, locked };
             let sites = find_update_sites(&src).map_err(|e| LintError::new(format!("{file}: {e}")))?;
             let mut errs = Vec::new();

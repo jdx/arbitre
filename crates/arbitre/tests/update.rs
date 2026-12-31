@@ -845,6 +845,28 @@ fn a_locked_workflow_keeps_commits_where_the_lock_file_has_none() {
     assert_eq!(std::fs::read_to_string(&path).unwrap(), call(&format!("{SHA_V150} # v1.5.0")));
 }
 
+#[test]
+fn freeze_pins_an_action_file_of_a_locked_workflow() {
+    // Another workflow, or another repository, can run the action without the lock file
+    for (freeze, want) in [(true, format!("{SHA_V150} # v1.5.0")), (false, "v1.5.0".to_string())] {
+        let dir = repository("");
+        let action = |r: &str| {
+            format!("name: x\ndescription: x\nruns:\n  using: composite\n  steps:\n    - uses: example/action@{r}\n")
+        };
+        let path = dir.join(".github/actions/x/action.yml");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, action("v1.3.0")).unwrap();
+        std::fs::write(dir.join(".github/workflows/ci.yaml"), wf("./.github/actions/x")).unwrap();
+        let lock = "version: 'v0.0.3'\nworkflows:\n    '.github/workflows/ci.yaml':\n        - 'example/action@v1.3.0'\ndependencies: {}\n";
+        std::fs::write(dir.join(".github/workflows/actions.lock"), lock).unwrap();
+        let l = linter_in(&dir, standard_client(), "oneline", Output::discard(), Output::discard());
+        let relock: Option<arbitre::linter::update::RelockFn> = Some(Box::new(|_: &str| Ok(())));
+        let res = l.update(&[], UpdateOptions { freeze: Some(freeze), relock, ..opts(UpdateMode::Apply) }).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), action(&want));
+        assert_eq!((res.updates, res.violations), (1, 0));
+    }
+}
+
 fn lock_root() -> PathBuf {
     let dir = repository("");
     std::fs::write(dir.join(".github/workflows/actions.lock"), "").unwrap();

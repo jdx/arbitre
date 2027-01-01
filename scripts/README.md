@@ -80,6 +80,7 @@ These files have no README of their own.
 | `homebrew-cask.bash` | Writes the Homebrew cask `Casks/arbitre.rb` of a release from its checksums file: `bash scripts/homebrew-cask.bash VERSION TAG_PREFIX CHECKSUMS`. `update-released-version.bash` runs it. |
 | `prepare-release.bash` | Sets the next version of the crates and writes the changelog. `communique release start` runs it on the commit that a release is made from: see [Cut a release](../CONTRIBUTING.md#cut-a-release). |
 | `test-download-arbitre.bash` | The test of the download script, which downloads real releases. The workflow `download.yaml` runs it. |
+| `test-prepare-release.bash` | The test of the version rules of `prepare-release.bash`, on copies with made-up commits. The `rust` job of `ci.yaml` runs it. |
 | `touch.ps1` | A PowerShell version of `touch`. Nothing in the repository calls it. |
 | `update-released-version.bash` | Points the download script, the action examples of the docs and the Homebrew cask at a release that is out: `bash scripts/update-released-version.bash VERSION COMMIT CHECKSUMS`. `release-plz.yaml` runs it after a release. |
 | `update-schema-pin.bash` | Pins the workflow schemas of actions/runner that `tests/schema_conformance.rs` compares the parser with: `mise run schema-pin [COMMIT]`. It needs `gh` and `jq`. The workflow `schema-pin.yaml` runs it only when dispatched manually. |

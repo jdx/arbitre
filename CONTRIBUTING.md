@@ -658,7 +658,7 @@ The version of the latest release appears in a few places that users copy. The r
 - the default `version` of `action.yml`: `uses: jdx/arbitre@vX.Y.Z` downloads that version;
 - `docs/.vitepress/version.ts` and the image tag of `docs/ci.md`.
 
-The commit after a release sets the others with [`scripts/update-released-version.bash`](scripts/update-released-version.bash), because they name something that does not exist before:
+After the release merges back, the workflow opens a separate pull request for the other markers. Squash-merge that update once CI passes. It uses [`scripts/update-released-version.bash`](scripts/update-released-version.bash), because they name something that does not exist before:
 
 - the default version of `scripts/download-arbitre.bash`, which users fetch from `main`;
 - the `uses: jdx/arbitre@<commit> # vX.Y.Z` examples of the action in `README.md`, `docs/index.md` and `docs/ci.md`, which pin the release by commit hash, as the default profile asks;

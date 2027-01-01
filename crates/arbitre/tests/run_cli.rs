@@ -531,6 +531,20 @@ fn own_workflows_plan_and_dry_run() {
     // local workflows together so release-plz can still call the other workflows in this repository.
     let dry_run = repo_with(&[
         (
+            "fixture-notify.yml",
+            "on:
+  workflow_call:
+    inputs:
+      url: {type: string}
+      once: {type: boolean}
+      text: {type: string}
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps: [{run: echo notify}]
+",
+        ),
+        (
             "fixture-link.yml",
             "on: workflow_call\njobs:\n  link:\n    runs-on: ubuntu-latest\n    steps: [{run: echo link}]\n",
         ),
@@ -551,16 +565,12 @@ jobs:
     ]);
     // A skipped job also exits successfully. Give the fixture the identity that enables
     // repository- and branch-gated jobs, including the plan in release-plz.
-    for args in [&["init", "-q", "-b", "main"][..], &["remote", "add", "origin", "https://github.com/jdx/arbitre"]] {
-        let status = std::process::Command::new("git")
-            .current_dir(dry_run.path())
-            .env_remove("GIT_DIR")
-            .env_remove("GIT_WORK_TREE")
-            .args(args)
-            .status()
-            .unwrap();
-        assert!(status.success(), "git {args:?} failed");
-    }
+    // Write only inside the fixture, even if a parent Git hook exported repository paths.
+    let git = dry_run.path().join(".git");
+    std::fs::create_dir_all(git.join("refs/heads")).unwrap();
+    std::fs::create_dir_all(git.join("objects")).unwrap();
+    std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    std::fs::write(git.join("config"), "[remote \"origin\"]\nurl = https://github.com/jdx/arbitre\n").unwrap();
     let repo = read_repo_info(&dry_run.path().to_string_lossy());
     assert_eq!(repo.owner, "jdx");
     assert_eq!(repo.name, "arbitre");
@@ -574,6 +584,14 @@ jobs:
                 "jdx/workflows/.github/workflows/comment-release-fixes.yml@v1",
                 "./.github/workflows/fixture-comment.yml",
             );
+        let mut source = source;
+        if let Some((_, call)) = source.split_once("uses: jdx/facteur/.github/workflows/workflow-failed.yml@") {
+            let revision = call.split_whitespace().next().unwrap();
+            source = source.replace(
+                &format!("jdx/facteur/.github/workflows/workflow-failed.yml@{revision}"),
+                "./.github/workflows/fixture-notify.yml",
+            );
+        }
         std::fs::write(dry_run.path().join(path), source).unwrap();
     }
     let mut failures = Vec::new();

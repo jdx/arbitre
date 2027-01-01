@@ -19,6 +19,13 @@ fi
 version="$1"
 commit="$2"
 
+# A new run for an old release branch must not take main back to that release
+current="$(sed -n 's/^version="\([0-9.]*\)"$/\1/p' scripts/download-arbitre.bash | head -n 1)"
+if [ "$(printf '%s\n' "$version" "$current" | sort -V | tail -n 1)" != "$version" ]; then
+    echo "main already names the newer release ${current}"
+    exit 0
+fi
+
 replace() {
     sed -i.bak -E "$1" "$2"
     rm "$2.bak"

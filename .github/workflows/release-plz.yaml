@@ -260,8 +260,10 @@ jobs:
           WHEELS: ${{ needs.assets.outputs.wheels }}
         run: |
           set -euo pipefail
-          sha256sum --check --strict <<<"$WHEELS"
-          test "$(find . -type f | wc -l)" -eq "$(wc -l <<<"$WHEELS")"
+          # Without an empty line at the end, which --strict refuses
+          grep . <<<"$WHEELS" > "$RUNNER_TEMP/wheels.txt"
+          sha256sum --check --strict "$RUNNER_TEMP/wheels.txt"
+          test "$(find . -type f | wc -l)" -eq "$(wc -l < "$RUNNER_TEMP/wheels.txt")"
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           skip-existing: true

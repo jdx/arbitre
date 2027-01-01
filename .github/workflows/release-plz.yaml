@@ -341,7 +341,7 @@ jobs:
   # checksums of the signed files. It takes them from the public release, so it also works in a run that only merges.
   # Not for a pre-release, which users do not get by default.
   bump-version:
-    name: Bump the version on main
+    name: Propose the released version and cask
     needs: [plan, finish]
     if: ${{ !cancelled() && needs.finish.result == 'success' && !contains(needs.plan.outputs.tag, '-') }}
     runs-on: ubuntu-latest
@@ -356,8 +356,7 @@ jobs:
           ref: main
           # Every tag, to find the commit of the release
           fetch-depth: 0
-          # With the token of the run, the push would start no checks
-          token: ${{ secrets.RELEASE_PLZ_TOKEN }}
+          persist-credentials: false
       - name: Update the version and the cask
         env:
           GH_TOKEN: ${{ github.token }}
@@ -374,4 +373,32 @@ jobs:
           git -c user.email='41898282+github-actions[bot]@users.noreply.github.com' -c user.name='github-actions[bot]' \
             commit -am "chore(release): update the released version to ${version} in the download script, the docs and the Homebrew cask"
           git show --stat HEAD
-          git push origin HEAD:main
+      - name: Open a pull request for the release markers
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet origin/main HEAD; then
+            exit 0
+          fi
+          branch="chore/released-$TAG"
+          # A retry may find the branch already pushed, with or without a PR.
+          existing=$(gh pr list --base main --head "$branch" --state open \
+            --json isCrossRepository,url --jq '.[] | select(.isCrossRepository == false) | .url')
+          if [[ -n "$existing" ]]; then
+            echo "$existing"
+            exit 0
+          fi
+          remote=$(git ls-remote origin "refs/heads/$branch")
+          if [[ -n "$remote" ]]; then
+            git fetch origin "refs/heads/$branch"
+            # Compare the proposed merge so unrelated changes on main are harmless.
+            merged=$(git merge-tree --write-tree origin/main FETCH_HEAD)
+            git diff --exit-code HEAD "$merged"
+          else
+            # Use the release token so the pull request triggers CI.
+            git -c credential.helper='!gh auth git-credential' push origin "HEAD:refs/heads/$branch"
+          fi
+          gh pr create --base main --head "$branch" \
+            --title "chore(release): update the version markers and cask for $TAG" \
+            --body "Update the download script, documentation and Homebrew cask from the published release. Merge after CI passes."

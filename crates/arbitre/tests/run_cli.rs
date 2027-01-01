@@ -529,7 +529,9 @@ fn own_workflows_plan_and_dry_run() {
     }
     let mut failures = Vec::new();
     for name in &files {
-        for args in [&["--list"][..], &["--list", "--json"], &["--dry-run", "--no-lint"]] {
+        // jdx/workflows is called by v1 on purpose, which a run refuses without --trust-actions. The lint still
+        // reports any other action without a commit.
+        for args in [&["--list"][..], &["--list", "--json"], &["--dry-run", "--no-lint", "--trust-actions"]] {
             let mut all = vec![name.as_str()];
             all.extend_from_slice(args);
             let (code, out, err) = run_main(&root, &all);

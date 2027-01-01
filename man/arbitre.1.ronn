@@ -403,6 +403,6 @@ Known bugs and requests are listed at https://github.com/jdx/arbitre/issues. Rep
 
 ## COPYRIGHT
 
-`arbitre` is licensed under the MIT License: Copyright (c) 2021 rhysd, Copyright (c) 2026 jdx. See https://github.com/jdx/arbitre/blob/main/LICENSE.txt.
+`arbitre` is licensed under the MIT License: Copyright (c) 2021 rhysd, Copyright (c) 2026-2027 jdx. See https://github.com/jdx/arbitre/blob/main/LICENSE.txt.
 
 <!-- vim: set ft=markdown: -->

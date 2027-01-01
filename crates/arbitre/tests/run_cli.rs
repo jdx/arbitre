@@ -527,14 +527,49 @@ fn own_workflows_plan_and_dry_run() {
         eprintln!("skipped: no workflows in {}", root.display());
         return;
     }
+    // Exercise the callers without resolving a moving tag through the GitHub API. Keep the real
+    // local workflows together so release-plz can still call the other workflows in this repository.
+    let dry_run = repo_with(&[
+        (
+            "fixture-link.yml",
+            "on: workflow_call\njobs:\n  link:\n    runs-on: ubuntu-latest\n    steps: [{run: echo link}]\n",
+        ),
+        (
+            "fixture-comment.yml",
+            "on:
+  workflow_call:
+    inputs:
+      tag: {type: string, required: true}
+      marker_prefix: {type: string, required: true}
+      dry_run: {type: boolean}
+jobs:
+  comment:
+    runs-on: ubuntu-latest
+    steps: [{run: echo comment}]
+",
+        ),
+    ]);
+    for name in &files {
+        let path = Path::new(".github/workflows").join(name);
+        let source = std::fs::read_to_string(root.join(&path))
+            .unwrap()
+            .replace("jdx/workflows/.github/workflows/link-discussions.yml@v1", "./.github/workflows/fixture-link.yml")
+            .replace(
+                "jdx/workflows/.github/workflows/comment-release-fixes.yml@v1",
+                "./.github/workflows/fixture-comment.yml",
+            );
+        std::fs::write(dry_run.path().join(path), source).unwrap();
+    }
     let mut failures = Vec::new();
     for name in &files {
-        // jdx/workflows is called by v1 on purpose, which a run refuses without --trust-actions. The lint still
-        // reports any other action without a commit.
-        for args in [&["--list"][..], &["--list", "--json"], &["--dry-run", "--no-lint", "--trust-actions"]] {
+        for (dir, args) in [
+            (root.as_path(), &["--list"][..]),
+            (root.as_path(), &["--list", "--json"]),
+            (dry_run.path(), &["--dry-run", "--no-lint"]),
+        ] {
             let mut all = vec![name.as_str()];
             all.extend_from_slice(args);
-            let (code, out, err) = run_main(&root, &all);
+            let (code, out, err) = run_main(dir, &all);
             if code != EXIT_OK {
                 failures.push(format!("{name} {args:?}: exit {code}\n{out}\n{err}"));
             }

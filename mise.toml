@@ -34,6 +34,8 @@ enabled = false
 # have the version of the crate.
 [upgrade_prs.groups.wasm-bindgen]
 cargo = ["wasm-bindgen"]
+tools = ["github:wasm-bindgen/wasm-bindgen"]
+include_task_tools = true
 bump = true
 automerge = false
 
@@ -152,7 +154,7 @@ run = [
 [tasks."docs:wasm"]
 description = "Build the playground WebAssembly from crates/arbitre-wasm (docs/public/playground/arbitre_wasm_bg.wasm and its wasm-bindgen glue)"
 # The command must have the version of the wasm-bindgen crate in Cargo.lock
-tools = { "github:wasm-bindgen/wasm-bindgen" = "0.2.130" }
+tools = { "github:wasm-bindgen/wasm-bindgen" = "0.2.131" }
 run = "bash ./scripts/build-wasm.bash"
 
 [tasks."docs:dev"]

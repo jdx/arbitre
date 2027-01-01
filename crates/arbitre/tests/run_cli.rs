@@ -549,6 +549,22 @@ jobs:
 ",
         ),
     ]);
+    // A skipped job also exits successfully. Give the fixture the identity that enables
+    // repository- and branch-gated jobs, including the plan in release-plz.
+    for args in [&["init", "-q", "-b", "main"][..], &["remote", "add", "origin", "https://github.com/jdx/arbitre"]] {
+        let status = std::process::Command::new("git")
+            .current_dir(dry_run.path())
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?} failed");
+    }
+    let repo = read_repo_info(&dry_run.path().to_string_lossy());
+    assert_eq!(repo.owner, "jdx");
+    assert_eq!(repo.name, "arbitre");
+    assert_eq!(repo.branch, "main");
     for name in &files {
         let path = Path::new(".github/workflows").join(name);
         let source = std::fs::read_to_string(root.join(&path))

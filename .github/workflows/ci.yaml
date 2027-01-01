@@ -36,7 +36,7 @@ jobs:
       # All the tools of mise.toml: shellcheck and pyflakes, whose tests are skipped without them, node for the
       # upstream manager, and mbx, the `cargo` wrapper. Installing mbx from mise.lock puts it on PATH for the
       # mr-boxington action, so the action and the wrapper use one mbx. Rust comes from the runner.
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           min_version: 2026.12.23
       - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
@@ -62,7 +62,7 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           min_version: 2026.12.23
       - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
@@ -81,7 +81,7 @@ jobs:
           persist-credentials: false
       # This job only builds Rust, so it installs only mbx, the `cargo` wrapper in mise.toml. Rust comes from the
       # runner.
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           min_version: 2026.12.23
           install_args: mr-boxington
@@ -103,7 +103,7 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           min_version: 2026.12.23
       - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2

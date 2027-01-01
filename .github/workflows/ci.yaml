@@ -4,6 +4,13 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # release-plz.yaml tests the commit of a release branch with it
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit to test
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -24,6 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       # All the tools of mise.toml: shellcheck and pyflakes, whose tests are skipped without them, node for the
       # upstream manager, and mbx, the `cargo` wrapper. Installing mbx from mise.lock puts it on PATH for the
@@ -52,6 +60,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
@@ -68,6 +77,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       # This job only builds Rust, so it installs only mbx, the `cargo` wrapper in mise.toml. Rust comes from the
       # runner.
@@ -89,6 +99,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
@@ -105,12 +116,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       # The image built from the crates of this commit (BINARY=source, the default of the Dockerfile)
       - name: Build image
         id: image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
+          # Without it, the action builds the commit of the run and not the one that is checked out
+          context: .
           push: false
       - name: Test Docker image
         run: docker container run

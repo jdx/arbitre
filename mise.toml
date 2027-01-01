@@ -34,8 +34,6 @@ enabled = false
 # have the version of the crate.
 [upgrade_prs.groups.wasm-bindgen]
 cargo = ["wasm-bindgen"]
-tools = ["github:wasm-bindgen/wasm-bindgen"]
-include_task_tools = true
 bump = true
 automerge = false
 

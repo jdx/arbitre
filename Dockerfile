@@ -3,7 +3,7 @@
 # BINARY says where the arbitre binary comes from:
 # - source (the default) builds it from the crates of the build context, the repository;
 # - prebuilt takes the static Linux binary of the platform from the build context, at linux_amd64/arbitre or
-#   linux_arm64/arbitre. The release (.github/workflows/release-v3.yaml) puts the binaries of its archives there.
+#   linux_arm64/arbitre. The release (.github/workflows/build-release.yaml) puts the binaries of its archives there.
 ARG RUST_VER=1
 ARG ALPINE_VER=latest
 ARG BINARY=source

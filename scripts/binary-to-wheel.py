@@ -2,7 +2,7 @@
 """Packages an arbitre binary as a Python wheel, for pip, pipx and uv.
 
 v2 builds its wheels with go-to-wheel, which compiles the Go code. v3, the Rust port, packages the binaries that
-.github/workflows/release-v3.yaml builds, in the layout of go-to-wheel's wheels, so that an install of either works
+.github/workflows/build-release.yaml builds, in the layout of go-to-wheel's wheels, so that an install of either works
 the same way: the package `arbitre` holds the binary in `arbitre/bin` and the console script `arbitre`
 runs it.
 

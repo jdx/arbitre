@@ -77,9 +77,11 @@ These files have no README of their own.
 | `build-man.bash` | Builds `man/arbitre.1` from `man/arbitre.1.ronn`: `mise run man`. [Build the manual](../CONTRIBUTING.md#build-the-manual) has the details, including why it stops in a git worktree. |
 | `build-wasm.bash` | Builds the playground from `crates/arbitre-wasm` for `wasm32-unknown-unknown` and writes the module and its wasm-bindgen glue into `docs/public/playground/`. `mise run docs:wasm` runs it, and the tasks `docs:dev`, `docs:build` and `docs:test` depend on it. |
 | `download-arbitre.bash` | The download script for users: `bash scripts/download-arbitre.bash [[VERSION] DIR]` puts the `arbitre` executable of a release into `DIR` (default: the current directory). The environment variables `ARBITRE_REPO` and `ARBITRE_NAME` choose another repository and executable name. `ARBITRE_TOKEN` sets a GitHub token for the download request. The release updates its default version after each release and runs it as a check. |
-| `homebrew-cask.bash` | Writes the Homebrew cask `Casks/arbitre.rb` of a release from its checksums file: `bash scripts/homebrew-cask.bash VERSION TAG_PREFIX CHECKSUMS`. The release runs it. |
+| `homebrew-cask.bash` | Writes the Homebrew cask `Casks/arbitre.rb` of a release from its checksums file: `bash scripts/homebrew-cask.bash VERSION TAG_PREFIX CHECKSUMS`. `update-released-version.bash` runs it. |
+| `prepare-release.bash` | Sets the next version of the crates and writes the changelog. `communique release start` runs it on the commit that a release is made from: see [Cut a release](../CONTRIBUTING.md#cut-a-release). |
 | `test-download-arbitre.bash` | The test of the download script, which downloads real releases. The workflow `download.yaml` runs it. |
 | `touch.ps1` | A PowerShell version of `touch`. Nothing in the repository calls it. |
+| `update-released-version.bash` | Points the download script, the action examples of the docs and the Homebrew cask at a release that is out: `bash scripts/update-released-version.bash VERSION COMMIT CHECKSUMS`. `release-plz.yaml` runs it after a release. |
 | `update-schema-pin.bash` | Pins the workflow schemas of actions/runner that `tests/schema_conformance.rs` compares the parser with: `mise run schema-pin [COMMIT]`. It needs `gh` and `jq`. The workflow `schema-pin.yaml` runs it only when dispatched manually. |
 | `yaml-to-playground-url.js` | Reads a workflow from stdin and prints its playground link, without the comment lines: `node ./scripts/yaml-to-playground-url.js < workflow.yaml`. |
 

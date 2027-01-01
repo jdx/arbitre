@@ -1,6 +1,8 @@
 min_version = "2026.12.23"
 
 [tools]
+# Keep the CLI in the crate's upgrade group, but install it only for the playground.
+"github:wasm-bindgen/wasm-bindgen" = { version = "0.2.131", lazy = true, lazy_bins = ["wasm-bindgen"] }
 # arbitre builds through mbx, the `cargo` wrapper below. Rust itself comes from rustup locally and from the runner
 # in CI, as in the other Rust projects of the maintainer.
 mr-boxington = { version = "latest", minimum_release_age = "0s" }
@@ -24,16 +26,17 @@ schedule = "friday"
 # `mise run upstream:update` updates the excluded tools: each has to have the
 # version of its submodule in .gitmodules, which upstream:check verifies.
 [upgrade_prs.groups.tools]
-exclude_tools = ["pipx:pyflakes", "shellcheck", "zizmor"]
+exclude_tools = ["github:wasm-bindgen/wasm-bindgen", "pipx:pyflakes", "shellcheck", "zizmor"]
 
 # Most Dockerfiles here are test data, which has to stay as it is.
 [upgrade_prs.groups.docker]
 enabled = false
 
-# Waits for review: the docs:wasm task pins the wasm-bindgen command, which has to
+# Waits for review: docs:wasm uses the wasm-bindgen command, which has to
 # have the version of the crate.
 [upgrade_prs.groups.wasm-bindgen]
 cargo = ["wasm-bindgen"]
+tools = ["github:wasm-bindgen/wasm-bindgen"]
 bump = true
 automerge = false
 
@@ -151,8 +154,6 @@ run = [
 
 [tasks."docs:wasm"]
 description = "Build the playground WebAssembly from crates/arbitre-wasm (docs/public/playground/arbitre_wasm_bg.wasm and its wasm-bindgen glue)"
-# The command must have the version of the wasm-bindgen crate in Cargo.lock
-tools = { "github:wasm-bindgen/wasm-bindgen" = "0.2.131" }
 run = "bash ./scripts/build-wasm.bash"
 
 [tasks."docs:dev"]

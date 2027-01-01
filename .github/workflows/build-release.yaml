@@ -1,0 +1,320 @@
+name: build-release
+
+# Builds the files of a release from the Rust crates. release-plz.yaml calls this before the maintainer confirms the
+# release, and release-v3.yaml signs the files afterwards. Build scripts of dependencies run here, so no job has a key,
+# or a token that can write.
+#
+# What it makes:
+# - the archives arbitre_VERSION_OS_ARCH.tar.gz (.zip for Windows) for the eleven platforms of v2, with the same files.
+#   The ones for macOS are not signed yet;
+# - the binaries for the wheels;
+# - the image, from the static Linux binaries, as a file.
+#
+# Started by hand, it builds the branch that it is started on.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: The tag that the release will get, vVERSION
+        required: true
+        type: string
+      commit:
+        description: The release commit
+        required: true
+        type: string
+    outputs:
+      image-digest:
+        description: The digest of the image
+        value: ${{ jobs.image.outputs.digest }}
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: build-release-${{ inputs.tag || github.run_id }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  # Without the symbol table, as GoReleaser builds v2 (-ldflags "-s -w"): a quarter of the size of the binary
+  CARGO_PROFILE_RELEASE_STRIP: symbols
+
+jobs:
+  # The platforms of the archives of v2, by GoReleaser's names (OS_ARCH). The Linux binaries are static (musl), as the
+  # Go ones are (CGO_ENABLED=0), and like the FreeBSD ones they are built by cross in its images. macOS and Windows
+  # build natively; the Windows binaries link the C runtime in (.cargo/config.toml), so they need no Visual C++
+  # redistributable. `wheel` marks the six platforms of the wheels of v2.
+  build:
+    name: Build ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      # One platform failing does not cancel the others; the package job needs all of them anyway
+      fail-fast: false
+      matrix:
+        include:
+          - platform: darwin_amd64
+            target: x86_64-apple-darwin
+            runner: macos-latest
+            wheel: true
+          - platform: darwin_arm64
+            target: aarch64-apple-darwin
+            runner: macos-latest
+            wheel: true
+            smoke: true
+          - platform: linux_386
+            target: i686-unknown-linux-musl
+            runner: ubuntu-latest
+            cross: true
+            smoke: true
+          - platform: linux_armv6
+            target: arm-unknown-linux-musleabihf
+            runner: ubuntu-latest
+            cross: true
+          - platform: linux_amd64
+            target: x86_64-unknown-linux-musl
+            runner: ubuntu-latest
+            cross: true
+            wheel: true
+            smoke: true
+          - platform: linux_arm64
+            target: aarch64-unknown-linux-musl
+            runner: ubuntu-latest
+            cross: true
+            wheel: true
+          - platform: windows_386
+            target: i686-pc-windows-msvc
+            runner: windows-latest
+            smoke: true
+          - platform: windows_amd64
+            target: x86_64-pc-windows-msvc
+            runner: windows-latest
+            wheel: true
+            smoke: true
+          - platform: windows_arm64
+            target: aarch64-pc-windows-msvc
+            runner: windows-11-arm
+            wheel: true
+            smoke: true
+          - platform: freebsd_386
+            target: i686-unknown-freebsd
+            runner: ubuntu-latest
+            cross: true
+          - platform: freebsd_amd64
+            target: x86_64-unknown-freebsd
+            runner: ubuntu-latest
+            cross: true
+    env:
+      TARGET: ${{ matrix.target }}
+      PLATFORM: ${{ matrix.platform }}
+      EXE: ${{ startsWith(matrix.platform, 'windows_') && '.exe' || '' }}
+      # aws-lc-sys (rustls) needs NASM for Windows on x86, or its prebuilt objects
+      AWS_LC_SYS_PREBUILT_NASM: ${{ startsWith(matrix.platform, 'windows_') && '1' || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+          persist-credentials: false
+      - name: Install the Rust target
+        if: ${{ !matrix.cross }}
+        shell: bash
+        run: rustup target add "$TARGET"
+      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
+        if: ${{ matrix.cross }}
+        with:
+          # The images of cross are those of its version: Cross.toml uses them
+          tool: cross@0.2.5
+      # The release binary says that it was downloaded from the release page, and the one of the wheel that it was
+      # installed from PyPI (INSTALLED_FROM in crates/arbitre/src/cli/mod.rs, `installedFrom` of v2). The second
+      # build only compiles the arbitre crate again. No cache: nothing restored from one may end up in a release.
+      - name: Build
+        shell: bash
+        env:
+          CROSS: ${{ matrix.cross && 'true' || '' }}
+          WHEEL: ${{ matrix.wheel && 'true' || '' }}
+        run: |
+          set -euo pipefail
+          build() {
+            if [[ -n "$CROSS" ]]; then
+              cross build --release --locked --package arbitre --target "$TARGET"
+            else
+              cargo build --release --locked --package arbitre --target "$TARGET"
+            fi
+            mkdir -p "out/$1"
+            cp "target/$TARGET/release/arbitre$EXE" "out/$1/"
+          }
+          ARBITRE_INSTALLED_FROM="installed by downloading from release page" build release
+          if [[ -n "$WHEEL" ]]; then
+            ARBITRE_INSTALLED_FROM="installed from PyPI" build pypi
+          fi
+          ls -lR out
+      # The binaries that the runner can execute
+      - name: Check the binaries run
+        if: ${{ matrix.smoke }}
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          for binary in out/*/"arbitre$EXE"; do
+            version="$("$binary" --version)"
+            echo "$version"
+            version="${version%%$'\n'*}"
+            if [[ -n "$TAG" && "${version%$'\r'}" != "${TAG#v}" ]]; then
+              echo "::error::$binary says that it is $version, and the tag is $TAG"
+              exit 1
+            fi
+          done
+          grep -qx 'installed by downloading from release page' <<<"$(out/release/"arbitre$EXE" --version)"
+      # "Re-run failed jobs" does not repeat the jobs that passed, so it needs their artifacts, and a release can wait
+      # 30 days for its confirmation
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: binary-${{ matrix.platform }}
+          path: out/
+          retention-days: 35
+          overwrite: true
+          if-no-files-found: error
+
+  archives:
+    name: Make the archives
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+          persist-credentials: false
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: '3.3'
+      # ronn-ng, the maintained fork, is installed by name on purpose, as scripts/build-man.bash does: the original ronn
+      # needs hpricot, which no longer builds. Only the roff page is shipped: the HTML page crashes with the current
+      # mustache gem.
+      - run: gem install --no-document ronn-ng # arbitre ignore=adhoc-packages
+      - run: ronn --roff ./man/arbitre.1.ronn
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: artifacts
+          pattern: binary-*
+      # The files of the archives of v2 (GoReleaser), in the same places: the binary at the top, then the documents.
+      # Only the Markdown guides of docs/: its package.json in an archive makes installers such as pnpm take it as the
+      # manifest of this package.
+      - name: Make the archives
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          version="${version:-0.0.0}"
+          platforms=(darwin_amd64 darwin_arm64 freebsd_386 freebsd_amd64 linux_386 linux_amd64 linux_arm64 linux_armv6
+            windows_386 windows_amd64 windows_arm64)
+          files=(README.md LICENSE.txt NOTICE.md CONTRIBUTING.md docs/*.md man/arbitre.1)
+          mkdir dist
+          for p in "${platforms[@]}"; do
+            stage="stage/$p"
+            mkdir -p "$stage"
+            cp --parents "${files[@]}" "$stage/"
+            exe=arbitre
+            if [[ "$p" == windows_* ]]; then exe=arbitre.exe; fi
+            # An artifact does not keep the mode of a file
+            install -m 0755 "artifacts/binary-$p/release/$exe" "$stage/$exe"
+            name="arbitre_${version}_${p}"
+            if [[ "$p" == windows_* ]]; then
+              (cd "$stage" && zip -q -X -r "../../dist/$name.zip" "$exe" "${files[@]}")
+            else
+              tar -C "$stage" --owner=0 --group=0 --numeric-owner -czf "dist/$name.tar.gz" "$exe" "${files[@]}"
+            fi
+          done
+          # Packed for the job that signs them: pip gets the binary itself, out of a wheel
+          for p in darwin_amd64 darwin_arm64; do
+            chmod 0755 "artifacts/binary-$p/pypi/arbitre"
+            tar -C "artifacts/binary-$p/pypi" --owner=0 --group=0 --numeric-owner -czf "dist/wheel_$p.tar.gz" arbitre
+          done
+          ls -l dist
+          test "$(find dist -type f -name 'arbitre_*' | wc -l)" -eq "${#platforms[@]}"
+      # The archives for macOS are no files of the release until they are signed
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-macos
+          path: dist/*_darwin_*.tar.gz
+          retention-days: 35
+          overwrite: true
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: files-archives
+          path: |
+            dist/arbitre_*
+            !dist/arbitre_*_darwin_*
+          retention-days: 35
+          overwrite: true
+          if-no-files-found: error
+
+  # The image, from the static Linux binaries of the release. It stays a file here, so that what is tested is what
+  # release-plz.yaml pushes after the confirmation.
+  image:
+    name: Build the image
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      digest: ${{ steps.digest.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: artifacts
+          pattern: binary-linux_*64
+      # The build context of BINARY=prebuilt in Dockerfile
+      - name: Prepare the build context
+        run: |
+          for p in linux_amd64 linux_arm64; do
+            install -D -m 0755 "artifacts/binary-$p/release/arbitre" "context/$p/arbitre"
+          done
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          cache-binary: false
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: context
+          file: Dockerfile
+          platforms: linux/amd64,linux/arm64
+          build-args: |
+            BINARY=prebuilt
+          outputs: type=oci,dest=${{ runner.temp }}/image.tar
+      - name: Check the image
+        id: digest
+        env:
+          IMAGE: ${{ runner.temp }}/image.tar
+        run: |
+          set -euo pipefail
+          digest="$(skopeo inspect --raw "oci-archive:$IMAGE" | sha256sum | cut -d ' ' -f 1)"
+          echo "digest=sha256:$digest" | tee -a "$GITHUB_OUTPUT"
+          for arch in amd64 arm64; do
+            skopeo copy --override-arch "$arch" "oci-archive:$IMAGE" "docker-daemon:arbitre:$arch"
+            docker container run --rm --platform "linux/$arch" \
+              --mount type=bind,source="$(pwd)",target=/mnt/app --workdir /mnt/app -- "arbitre:$arch" --version
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image
+          path: ${{ runner.temp }}/image.tar
+          retention-days: 35
+          overwrite: true
+          if-no-files-found: error

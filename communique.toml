@@ -19,3 +19,15 @@ emoji = false
 [packages.arbitre]
 paths = ["crates", "Cargo.toml", "Cargo.lock", "action.yml", "Dockerfile", "scripts/download-arbitre.bash"]
 tag_pattern = "v*"
+
+# Release branches, which start-release.yaml makes. See "Cut a release" in CONTRIBUTING.md.
+[release]
+version_command = "scripts/prepare-release.bash"
+title = "chore: release v{version}"
+labels = ["release"]
+# Passes only if every job of ci.yaml did
+checks = ["final"]
+# The daily run of start-release.yaml starts a release only then. Half a day is subtracted, so a release from just
+# after that run's time is not late.
+every = "7d"
+types = ["feat", "fix"]

@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+After 0.0.4, each release of arbitre raises this version by one. The [changelog of arbitre](https://github.com/jdx/arbitre/blob/main/CHANGELOG.md) has the changes, under the versions of arbitre.
 
 ## [0.0.4](https://github.com/jdx/arbitre/compare/arbitre-core-v0.0.3...arbitre-core-v0.0.4) - 2026-12-31
 

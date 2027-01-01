@@ -5,7 +5,8 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-# `version` is absent on purpose: the binary and the libraries do not share one number (see release-plz.toml).
+# `version` is absent on purpose: the binary and the libraries do not share one number (see
+# scripts/prepare-release.bash).
 edition = "2024"
 rust-version = "1.91"
 license = "MIT"
@@ -13,7 +14,7 @@ repository = "https://github.com/jdx/arbitre"
 readme = "README.md"
 
 # Internal crates are listed here with both `path` and `version`, so that `cargo publish` can replace the path. The
-# version is the one of the internal version group in release-plz.toml. A stub crate is added here when something
+# version is the one that all internal crates share (scripts/prepare-release.bash raises it). A stub crate is added here when something
 # depends on it.
 [workspace.dependencies]
 arbitre-config = { path = "crates/arbitre-config", version = "0.0.4" }

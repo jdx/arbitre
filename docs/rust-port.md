@@ -635,7 +635,7 @@ workflow "..." must be a list of "owner/repo@ref"`); the port reads the list. `g
 | net/http, golang.org/x/net | reqwest with rustls, as in mise | |
 | golang.org/x/sync | `std::thread::scope` (lint in parallel, one thread per CPU), tokio only where the online checks need it | done for the linter |
 | text/template (`--format '{{ }}'`) | tera 2, as in mise, hk, tak, fnox and pitchfork | decided, see below |
-| GoReleaser, release-please `go` | a release workflow like the one of mr-boxington, called by release-plz | done: release-v3.yaml, see [The release of v3](#the-release-of-v3) |
+| GoReleaser, release-please `go` | a release workflow like the one of mr-boxington | done: build-release.yaml and release-v3.yaml, see [The release of v3](#the-release-of-v3) |
 | `go generate` and the generators in `scripts/` | `crates/xtask` (`cargo xtask`, `publish = false`) | done, see [Generated data](#generated-data) |
 
 ## Crates
@@ -671,22 +671,17 @@ uses trusted publishing only: `.github/workflows/release-plz.yaml` exchanges the
 short-lived crates.io token, and each crate has a Trusted Publisher on crates.io naming this repository and that
 file. No registry token is stored anywhere.
 
-Versions come in two tiers (see release-plz.toml). `arbitre` continues the version of the Go releases: v3 starts
-at 3.0.0, after the 3.0.0-alpha.N pre-releases of the port. The other crates are internals with no stability promise
-and share one 0.x version.
+Versions come in two tiers, which `scripts/prepare-release.bash` sets. `arbitre` continues the version of the Go
+releases: v3 starts at 3.0.0, after the 3.0.0-alpha.N pre-releases of the port. The other crates are internals with no
+stability promise and share one 0.0.x version, which every release raises.
 
-Releases work as in mr-boxington. On every push to main, release-plz opens or updates a release pull request that
-bumps the versions and writes `crates/*/CHANGELOG.md`; auto-merge-release.yaml merges it. Merging it publishes the
-new versions, tags `arbitre` as `vX.Y.Z` and the internal crates as `<crate>-vX.Y.Z`, and drafts the GitHub
-release of `arbitre`, which becomes "Latest". communique rewrites the notes of the draft from the commits since the
-previous `v*` tag, a sponsor section is appended, and release-v3.yaml attaches the binaries, the packslip, the
-wheels and the cask before the workflow publishes it. A communique failure keeps the release-plz notes and does not
-stop the release. [The release of v3](#the-release-of-v3) lists what is built.
+[Cut a release](https://github.com/jdx/arbitre/blob/main/CONTRIBUTING.md#cut-a-release) says how a release runs. Up to
+3.3.0, release-plz made the releases from a pull request that followed `main`. It wrote a changelog for each crate and
+tagged the internal crates as `<crate>-vX.Y.Z`. Since then, CHANGELOG.md has the changes of all crates, and `vX.Y.Z` is
+the only tag. [The release of v3](#the-release-of-v3) lists what is built.
 
-Until the switch, v2 was released from Go by release-please, which owned the `v*` tags, "Latest" and CHANGELOG.md,
-while the port released `jactionlint-v3.0.0-alpha.N` pre-releases. release-please excluded `crates/` from v2, and a
-commit of the port that also changed a root file of the workspace counted for v2 too. Both are gone with
-release-please: the root CHANGELOG.md keeps the history of v1 and v2, and release-plz writes the changelog of v3.
+Until the switch to Rust, v2 was released from Go by release-please, which owned the `v*` tags, "Latest" and
+CHANGELOG.md, while the port released `jactionlint-v3.0.0-alpha.N` pre-releases.
 
 A new crate cannot be created through trusted publishing: publish its first version by hand with a token that has
 the `publish-new` scope, then add its Trusted Publisher (crate settings on crates.io, or `POST
@@ -702,10 +697,12 @@ Two things bit the first publish:
   version in `target/`, and the next run fails to compile against it. Run `cargo clean -p <crate>` for the internal
   crates, and remove `target/package`, before publishing again.
 
-Secrets of the repository used by release-plz.yaml:
+The release uses these secrets:
 
-- `RELEASE_PLZ_TOKEN`: a token with `contents: write` and `pull-requests: write`. Release pull requests made with the
-  token of the run would not run CI, and communique cannot find a draft release by its tag with that token.
+- `RELEASE_PLZ_TOKEN`: a token with `contents: write` and `pull-requests: write`. What the token of the run pushes
+  starts no workflows, so a release pull request and the merge back into main would have no checks.
+- `CERTIFICATES_P12`, `CERTIFICATES_P12_PASS`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID` and `APPLE_API_ISSUER_ID`: they
+  sign and notarize the macOS binaries.
 
 communique signs in to Claude through GitHub OIDC, with the repository variables `ANTHROPIC_FEDERATION_RULE_ID` and
 `ANTHROPIC_ORGANIZATION_ID`.
@@ -748,7 +745,7 @@ arbitre instead of jactionlint:
 
 | v2 (Go) | v3 (Rust) |
 | --- | --- |
-| release.yaml ran GoReleaser on a `v*.*.*` tag: archives for 11 platforms, `jactionlint_VERSION_checksums.txt` | release-v3.yaml, which the `upload-assets` job of release-plz.yaml calls with the tag of `arbitre` before it publishes the draft, as mr-boxington does. The same 11 archives, named after arbitre (`arbitre_VERSION_OS_ARCH.tar.gz`, `.zip` for Windows), with the same files (README.md, LICENSE.txt, NOTICE.md, CONTRIBUTING.md, `docs/*.md`, the man page) and the same checksums file. Linux is static (musl) and built by cross, as FreeBSD is; macOS and Windows build natively, Windows with the C runtime linked in (`+crt-static` in .cargo/config.toml); the macOS binaries are signed and notarized |
+| release.yaml ran GoReleaser on a `v*.*.*` tag: archives for 11 platforms, `jactionlint_VERSION_checksums.txt` | build-release.yaml and release-v3.yaml, which release-plz.yaml calls before it publishes the draft. The same 11 archives, named after arbitre (`arbitre_VERSION_OS_ARCH.tar.gz`, `.zip` for Windows), with the same files (README.md, LICENSE.txt, NOTICE.md, CONTRIBUTING.md, `docs/*.md`, the man page) and the same checksums file. Linux is static (musl) and built by cross, as FreeBSD is; macOS and Windows build natively, Windows with the C runtime linked in (`+crt-static` in .cargo/config.toml); the macOS binaries are signed and notarized |
 | a packslip of the archives | the same action, with the tag and the commit, which attests the archives |
 | `installedFrom` by `-ldflags -X` | `ARBITRE_INSTALLED_FROM` at build time (`option_env!`): "installed by downloading from release page", or "installed from PyPI" for the binary of a wheel, which the build job builds a second time |
 | wheels by go-to-wheel, published to PyPI by the `pypi` job of release.yaml | `scripts/binary-to-wheel.py` puts those binaries into wheels of the same layout and platforms (macOS is tagged 10.12 and 11.0, Rust's minimums), the `wheels` job installs one, and the `pypi` job of release-plz.yaml publishes them with trusted publishing, in the environment `pypi`. It never publishes a pre-release |
@@ -782,7 +779,8 @@ To try it without a release:
 
 ## The switch to Rust
 
-The pull request `rust/s13-switch` made v3 the release and deleted the Go code. Its packaging items, all done:
+The pull request `rust/s13-switch` made v3 the release and deleted the Go code. Its packaging items, all done. They
+describe the release as it was then; [Publishing](#publishing) has what changed since:
 
 1. **Tags and versions.** release-plz.toml gives `arbitre` the tags `v{{ version }}` and "Latest", and its
    version is 3.0.0. release-v3.yaml accepts `v` tags, and passes `v` as the tag prefix of `homebrew-cask.bash`. The

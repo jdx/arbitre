@@ -584,51 +584,89 @@ A permalink is `https://arbitre.jdx.dev/#` followed by the source compressed wit
 
 ## Cut a release
 
-This section is for maintainers. Releases are automated with [release-plz](https://release-plz.dev): see [`release-plz.yaml`](.github/workflows/release-plz.yaml), [`release-v3.yaml`](.github/workflows/release-v3.yaml) and [`release-plz.toml`](release-plz.toml). The workflows that push to `main`, open pull requests or create tags use the secret `RELEASE_PLZ_TOKEN`, a personal access token, because tags and pushes made with `GITHUB_TOKEN` do not trigger workflows and cannot bypass the branch protection. The "Publishing" section of [docs/rust-port.md](docs/rust-port.md) has the details of the crates and of trusted publishing.
+This section is for maintainers. A release is made from one commit of `main`, on a branch of its own that later merges do not change, and nothing is signed or published before a maintainer confirms that commit. [communique](https://github.com/jdx/communique) does most of it: `[release]` of [`communique.toml`](communique.toml) configures it, and its [guide](https://communique.jdx.dev/guide/release-branches) explains it.
+
+| Workflow | What it does |
+| --- | --- |
+| [`start-release.yaml`](.github/workflows/start-release.yaml) | Makes the branch `release/X.Y.Z` with its pull request, and starts `release-plz.yaml` |
+| [`release-plz.yaml`](.github/workflows/release-plz.yaml) | Tests, publishes and merges back. It does not use release-plz: the name stays because crates.io and PyPI only let this file publish |
+| [`build-release.yaml`](.github/workflows/build-release.yaml) | Builds the files, without any key |
+| [`release-v3.yaml`](.github/workflows/release-v3.yaml) | Signs the files and drafts the release. The name stays because mise accepts only files that this workflow signed |
+
+They all run on `main` and check out the commit of the release.
 
 <a id="make-a-new-release"></a>
 ### How a release runs
 
-1. **Merge pull requests into `main`.** The `release-pr` job of `release-plz.yaml` runs for every push to `main`. It opens or updates the release pull request, which bumps the versions of the crates and writes their changelogs (`crates/*/CHANGELOG.md`) from the conventional commits. The command `arbitre` has a version of its own (`vX.Y.Z`); the internal crates share one `0.x` version.
-2. **The release pull request merges.** The `auto-merge-release.yaml` workflow runs every day and sets the pull request to squash-merge when its checks pass. It does nothing when the latest `v*` tag is less than seven days old, when no `fix` or `feat` commit follows that tag, or when the body of the pull request is empty. Run it by hand to skip the first two guards, or merge the pull request yourself to release earlier.
-3. **The `release` job publishes the crates and drafts the release.** release-plz publishes the new versions to crates.io with trusted publishing (no token is stored), tags them (`vX.Y.Z` for `arbitre`, `arbitre-core-v0.N.M` and so on for the others) and creates the GitHub release of `arbitre` as a draft. A published release is immutable: its assets and its tag cannot change. So every asset must be on the draft before it is published.
-4. **`upload-assets` builds the release** with [`release-v3.yaml`](.github/workflows/release-v3.yaml), at the commit of the tag:
-   1. Build the binary for the eleven platforms: Linux (static, musl) and FreeBSD with cross, macOS and Windows natively. Sign and notarize the macOS binaries; the job fails when Apple does not accept them.
-   2. Pack the archives `arbitre_VERSION_OS_ARCH.tar.gz` (`.zip` for Windows) with `README.md`, `LICENSE.txt`, `NOTICE.md`, `CONTRIBUTING.md`, `docs/*.md` and `man/arbitre.1`, write `arbitre_VERSION_checksums.txt` and attach them to the draft.
-   3. Sign a [packslip](https://packslip.dev) bundle of the archives, `packslip.sigstore.json`, attach it to the draft and attest the archives.
-   4. Write the Homebrew cask with `scripts/homebrew-cask.bash`, as an artifact that the `bump-version` job commits to `Casks/arbitre.rb` on `main` once the release is published.
-   5. Build the Python wheels (see [Wheels and PyPI](#wheels-and-pypi)).
-   6. Push the Docker image `ghcr.io/jdx/arbitre` with the tags `X.Y.Z` and `latest` for `linux/amd64` and `linux/arm64`, built from `Dockerfile` with the Linux binaries of the release.
-5. **`enhance-release` rewrites the notes** of the draft with [communique](https://github.com/jdx/communique) (`communique.toml` configures it) and appends a sponsor section. A failure keeps the notes of release-plz and does not stop the release.
-6. **`publish-release` publishes the release** with `gh release edit --draft=false`, once the assets are on it.
-7. **After the release:** `pypi` publishes the wheels; the download check runs `scripts/download-arbitre.bash` with the new version; a commit to `main` bumps the default version of `scripts/download-arbitre.bash`, the default `version` of `action.yml`, `docs/.vitepress/version.ts`, and the commit hash and the `# vX.Y.Z` comment of the `jdx/arbitre` action examples in `README.md`, `docs/index.md` and `docs/ci.md`; and `comment-release-fixes` comments on the issues and pull requests that the release fixes. Release notes stay editable on an immutable release.
+1. **A release starts.** `start-release.yaml` runs every day. It starts a release when the last one is about seven days old and a `fix` or `feat` was merged since. By hand, it starts one at any time:
+
+   ```sh
+   gh workflow run start-release.yaml -R jdx/arbitre -f dry-run=true # only show the version and the changed files
+   gh workflow run start-release.yaml -R jdx/arbitre
+   ```
+
+   It takes the newest commit of `main` whose check `final` passed, runs [`scripts/prepare-release.bash`](scripts/prepare-release.bash), and pushes the result as one commit. The script does nothing unless a `feat`, `fix`, `perf`, `security` or `revert` changed a published crate. The command `arbitre` has a version of its own, which follows semver. The internal crates share one `0.0.x` version, which every release raises.
+2. **The commit is tested and built.** `release-plz.yaml` runs the jobs of `ci.yaml` on exactly that commit, compiles the crates as crates.io will get them, and builds:
+   1. the binary for the eleven platforms: Linux (static, musl) and FreeBSD with cross, macOS and Windows natively;
+   2. the archives `arbitre_VERSION_OS_ARCH.tar.gz` (`.zip` for Windows) with `README.md`, `LICENSE.txt`, `NOTICE.md`, `CONTRIBUTING.md`, `docs/*.md` and `man/arbitre.1`;
+   3. the Docker image for `linux/amd64` and `linux/arm64`, from `Dockerfile` with the Linux binaries of the release.
+
+   Meanwhile, Claude writes the release notes and looks for obvious malware in the changes since the last release. That review only informs.
+3. **A maintainer confirms the commit** with a passkey on <https://releases.jdx.dev>. Every job that signs or publishes is in the GitHub environment `release`, which waits for this, or needs such a job. One confirmation lets all of them through for 24 hours.
+4. **`release-v3.yaml` signs.** It signs and notarizes the macOS binaries, writes `arbitre_VERSION_checksums.txt`, builds the Python wheels (see [Wheels and PyPI](#wheels-and-pypi)), signs a [packslip](https://packslip.dev) of the archives, attests them, and attaches everything to a draft.
+5. **`publish` publishes** the crates to crates.io with trusted publishing, then the draft, which makes the tag `vX.Y.Z`. It stops if the release branch is not at the confirmed commit anymore. A published release is immutable: its files and its tag cannot change.
+6. **After the release,** the wheels go to PyPI and the image to `ghcr.io/jdx/arbitre` as `X.Y.Z` and `latest`. The download check runs `scripts/download-arbitre.bash` with the new version, and the issues and pull requests that the release fixes get a comment.
+7. **The branch is merged back** into `main` with a merge commit, once its checks have passed. Then one more commit updates [what can only name a published release](#version-markers).
+
+### Rules
+
+- **Never merge, squash, rebase or force-push a release pull request by hand,** and never tag or publish by hand. The tag has to stay in the history of `main`.
+- **Do not push a branch called `release`.** Git cannot store it next to `release/X.Y.Z`, so no release could start.
+- **Keep the names `release-plz.yaml` and `release-v3.yaml`,** and sign nowhere else.
+- **Compile nothing in a job that can sign, publish or push.** Build scripts of dependencies would run next to its keys.
+- **A new published crate** needs its name in the job `crates` of `release-plz.yaml`, and [a first version published by hand](docs/rust-port.md).
 
 ### Wheels and PyPI
 
-Each release also goes to [PyPI](https://pypi.org/project/arbitre/) as wheels for pip, pipx and uv. They are not part of the draft release: the wheels are not in the checksums file or the provenance attestation.
+Each release also goes to [PyPI](https://pypi.org/project/arbitre/) as wheels for pip, pipx and uv. They are not part of the GitHub release: the wheels are not in the checksums file or the provenance attestation.
 
 1. **`wheels`** of `release-v3.yaml` puts the binaries of six platforms (Linux, macOS and Windows on amd64 and arm64) into wheels with [`scripts/binary-to-wheel.py`](scripts/binary-to-wheel.py), in the layout of the wheels of v2, and installs one to check it. The binary of a wheel is built a second time with `ARBITRE_INSTALLED_FROM="installed from PyPI"`, so `arbitre --version` says where the executable came from. The wheels are uploaded as the artifact `wheels`.
-2. **`pypi`** of `release-plz.yaml` downloads the artifact in the GitHub environment `pypi`. It is the only job with `id-token: write` that touches the wheels, so no build step can reach the credentials. It uploads them with `pypa/gh-action-pypi-publish` and PyPI trusted publishing, and `skip-existing: true` makes a re-run skip the files that PyPI already has. A pre-release is never published to PyPI.
+2. **`pypi`** of `release-plz.yaml` runs after `publish`. It compares the wheels with the checksums of the job that built them and uploads them with `pypa/gh-action-pypi-publish` and PyPI trusted publishing. `skip-existing: true` makes a re-run skip the files that PyPI already has. A pre-release is never published to PyPI.
 
 PyPI's trusted publisher of the project `arbitre` must name the owner `jdx`, the repository `arbitre`, the workflow `release-plz.yaml` (a trusted publisher cannot name a called workflow) and the environment `pypi`.
 
 To try a wheel before a release, build the binary (`cargo build --release -p arbitre`) and run `python3 -I scripts/binary-to-wheel.py --version 0.0.1 --platform linux_amd64 --binary target/release/arbitre --readme README.md --out-dir /tmp/wheels` with your platform, then install the wheel into a virtual environment, or with `pipx install` or `uv tool install`.
 
+To try the whole build, start `build-release.yaml` by hand on your branch. It signs and publishes nothing.
+
 ### When a step fails
 
-Before `publish-release`, fix the cause and re-run the failed jobs of the run of `release-plz.yaml`: the draft takes the assets again (`--clobber`), and the packslip action uploads its bundle with `--clobber`. The crates are already on crates.io and the tag exists, so do not re-run the `release` job of a merged release pull request expecting a new version.
+- **A release needs a fix before it is out:** merge the fix into `main`, wait for `final`, reject the waiting run on the release site, and replace the release:
 
-After `publish-release`, the release refuses new assets. Finish the remaining steps by hand: the download check, the version bump commit, the PyPI upload (`pypi` can run again on its own) and the comments on the issues that the release fixes.
+  ```sh
+  gh workflow run start-release.yaml -R jdx/arbitre -f replace=true
+  ```
+
+- **To give up on a release,** reject it on the release site and close its pull request.
+- **A run stopped halfway:** re-run its failed jobs. What is public already is not published twice.
+- **Merging back failed because of a conflict:** the release is out all the same. Merge `main` into the release branch, resolve the conflict, push, and start `release-plz.yaml` with that branch. It only tests, merges and updates the version markers then. The next release waits for this.
 
 ### Version markers
 
-The version of the latest release appears in a few places that users copy:
+The version of the latest release appears in a few places that users copy. The release commit sets the lines marked `x-release-version`, so that the tagged commit names its own version:
 
-- `action.yml` (the default `version`), `scripts/download-arbitre.bash` (its default version) and `docs/.vitepress/version.ts`.
-- The `uses: jdx/arbitre@<commit> # vX.Y.Z` examples of the action in `README.md`, `docs/index.md` and `docs/ci.md`, which pin the release by commit hash, as the default profile asks. They name a commit that exists only after the tag.
-- The image tag of `docs/ci.md`.
+- the default `version` of `action.yml`: `uses: jdx/arbitre@vX.Y.Z` downloads that version;
+- `docs/.vitepress/version.ts` and the image tag of `docs/ci.md`.
 
-The commit after each release rewrites them with `sed` (step 7 of [How a release runs](#how-a-release-runs)), because they name a tag that does not exist until the release is published. The pattern of an action example needs a 40-character hash and a `# v` comment with a version, and the job fails when one of the four files holds no such line: keep at least one action example in that form in each file.
+The commit after a release sets the others with [`scripts/update-released-version.bash`](scripts/update-released-version.bash), because they name something that does not exist before:
+
+- the default version of `scripts/download-arbitre.bash`, which users fetch from `main`;
+- the `uses: jdx/arbitre@<commit> # vX.Y.Z` examples of the action in `README.md`, `docs/index.md` and `docs/ci.md`, which pin the release by commit hash, as the default profile asks;
+- the Homebrew cask `Casks/arbitre.rb`, with the checksums of the signed archives.
+
+The pattern of an action example needs a 40-character hash and a `# v` comment with a version, and the job fails when one of the three files holds no such line: keep at least one action example in that form in each file.
+
+Users of the action pin a commit or a tag `vX.Y.Z`. There is no moving tag such as `v3`.
 
 Never edit these versions by hand.
 

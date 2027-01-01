@@ -3,8 +3,8 @@ name: Generate
 # payloads of github.event) from GitHub, with `cargo xtask generate` (crates/xtask), and opens or updates a pull request
 # with the changes. It first detects new major releases of the popular actions and registers them in
 # scripts/generate-popular-actions/popular_actions.json, and lists them in the pull request for review. v2 did this in
-# the release pull request of release-please; the release pull request of release-plz is rewritten on every push, so
-# the data gets a pull request of its own.
+# the release pull request of release-please; a release is made from a fixed commit now, so the data gets a pull
+# request of its own.
 on:
   schedule:
     # Every Saturday 10:21 in JST

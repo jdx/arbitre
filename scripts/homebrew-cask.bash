@@ -1,7 +1,7 @@
 #!/bin/bash
-# Writes the Homebrew cask of a release (Casks/arbitre.rb) from its checksums file (.github/workflows/release-v3.yaml
-# writes it, and release-plz.yaml commits it). The cask is the one that GoReleaser wrote for v2, since the archives
-# have the same names: only the first line differs.
+# Writes the Homebrew cask of a release (Casks/arbitre.rb) from its checksums file. update-released-version.bash runs it
+# after a release. The cask is the one that GoReleaser wrote for v2, since the archives have the same names: only the
+# first line differs.
 #
 # USAGE: bash homebrew-cask.bash VERSION TAG_PREFIX CHECKSUMS > Casks/arbitre.rb
 #

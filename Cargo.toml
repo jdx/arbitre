@@ -56,7 +56,7 @@ unicode-segmentation = "1"
 usage-rs = { version = "8", features = ["diagnostics", "completions"] }
 # The WebAssembly playground (crates/arbitre-wasm). wasm-bindgen is pinned: the wasm-bindgen command that writes
 # the JavaScript glue (the docs:wasm task of mise.toml) must have the same version.
-wasm-bindgen = "=0.2.130"
+wasm-bindgen = "=0.2.131"
 web-time = "1"
 
 [profile.dev]

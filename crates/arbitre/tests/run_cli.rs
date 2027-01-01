@@ -527,12 +527,83 @@ fn own_workflows_plan_and_dry_run() {
         eprintln!("skipped: no workflows in {}", root.display());
         return;
     }
+    // Exercise the callers without resolving a moving tag through the GitHub API. Keep the real
+    // local workflows together so release-plz can still call the other workflows in this repository.
+    let dry_run = repo_with(&[
+        (
+            "fixture-notify.yml",
+            "on:
+  workflow_call:
+    inputs:
+      url: {type: string}
+      once: {type: boolean}
+      text: {type: string}
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps: [{run: echo notify}]
+",
+        ),
+        (
+            "fixture-link.yml",
+            "on: workflow_call\njobs:\n  link:\n    runs-on: ubuntu-latest\n    steps: [{run: echo link}]\n",
+        ),
+        (
+            "fixture-comment.yml",
+            "on:
+  workflow_call:
+    inputs:
+      tag: {type: string, required: true}
+      marker_prefix: {type: string, required: true}
+      dry_run: {type: boolean}
+jobs:
+  comment:
+    runs-on: ubuntu-latest
+    steps: [{run: echo comment}]
+",
+        ),
+    ]);
+    // A skipped job also exits successfully. Give the fixture the identity that enables
+    // repository- and branch-gated jobs, including the plan in release-plz.
+    // Write only inside the fixture, even if a parent Git hook exported repository paths.
+    let git = dry_run.path().join(".git");
+    std::fs::create_dir_all(git.join("refs/heads")).unwrap();
+    std::fs::create_dir_all(git.join("objects")).unwrap();
+    std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    std::fs::write(git.join("config"), "[remote \"origin\"]\nurl = https://github.com/jdx/arbitre\n").unwrap();
+    let repo = read_repo_info(&dry_run.path().to_string_lossy());
+    assert_eq!(repo.owner, "jdx");
+    assert_eq!(repo.name, "arbitre");
+    assert_eq!(repo.branch, "main");
+    for name in &files {
+        let path = Path::new(".github/workflows").join(name);
+        let source = std::fs::read_to_string(root.join(&path))
+            .unwrap()
+            .replace("jdx/workflows/.github/workflows/link-discussions.yml@v1", "./.github/workflows/fixture-link.yml")
+            .replace(
+                "jdx/workflows/.github/workflows/comment-release-fixes.yml@v1",
+                "./.github/workflows/fixture-comment.yml",
+            );
+        let mut source = source;
+        if let Some((_, call)) = source.split_once("uses: jdx/facteur/.github/workflows/workflow-failed.yml@") {
+            let revision = call.split_whitespace().next().unwrap();
+            source = source.replace(
+                &format!("jdx/facteur/.github/workflows/workflow-failed.yml@{revision}"),
+                "./.github/workflows/fixture-notify.yml",
+            );
+        }
+        std::fs::write(dry_run.path().join(path), source).unwrap();
+    }
     let mut failures = Vec::new();
     for name in &files {
-        for args in [&["--list"][..], &["--list", "--json"], &["--dry-run", "--no-lint"]] {
+        for (dir, args) in [
+            (root.as_path(), &["--list"][..]),
+            (root.as_path(), &["--list", "--json"]),
+            (dry_run.path(), &["--dry-run", "--no-lint"]),
+        ] {
             let mut all = vec![name.as_str()];
             all.extend_from_slice(args);
-            let (code, out, err) = run_main(&root, &all);
+            let (code, out, err) = run_main(dir, &all);
             if code != EXIT_OK {
                 failures.push(format!("{name} {args:?}: exit {code}\n{out}\n{err}"));
             }

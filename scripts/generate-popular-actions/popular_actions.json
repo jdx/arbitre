@@ -298,8 +298,8 @@
     },
     {
         "slug": "golangci/golangci-lint-action",
-        "tags": ["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9"],
-        "next": "v10"
+        "tags": ["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10"],
+        "next": "v11"
     },
     {
         "slug": "google-github-actions/auth",
